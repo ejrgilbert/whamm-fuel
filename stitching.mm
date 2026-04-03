@@ -1,15 +1,9 @@
 // TODO -- check if Ben agrees with this idea and actually get this working in Whamm.
 
-// TODO, new things to support:
-// - fix how i pass strings to libraries
-// - strings all the way
-// - call function in global space
-// - declare/set variable in global space
-// - set variable in global space
-// new events:
+// TODO new events:
 // - wasm:loop:back_edge
-// new bound func/var:
-// - prog_path
+// TODO new bound func/var:
+// - app_path
 // - frame_vars (.push, .popi)
 // - libcall()
 
@@ -27,7 +21,7 @@ use whamm_fuel;
 // if it reaches 0, it does whatever it wants to to handle it.
 use fuel;
 
-whamm_fuel.analyze(prog_path);
+whamm_fuel.analyze(app_path);
 var gen_fuel_path: string = whamm_fuel.gen_slice_min_path();
 
 // Here’s an idea I have after our convo for how to write the whamm script. It’d include a new bound variable frame_vars that allows you to bundle state at different function locations.
