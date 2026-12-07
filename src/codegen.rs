@@ -9,7 +9,7 @@ use wirm::module_builder::AddLocal;
 use wirm::wasmparser::Operator;
 use crate::analyze::FuncState;
 use crate::config::CompType;
-use crate::cost::OperatorCost;
+use crate::cost::{variable_surcharge, OperatorCost};
 use crate::slice::{Slice, SliceResult};
 use crate::utils::is_branching_op;
 
@@ -143,6 +143,9 @@ fn gen_func<'a, 'b>(spec_name: &str, cost_map: &mut HashMap<usize, i64>, orig_fi
 fn calc_op_cost(is_in_slice: bool, at_func_end: bool, op: &Operator, op_cost: &OperatorCost, state: &mut CodeGenState) -> bool {
     // compute and increment the cost to calculate for this block
     state.add_cost(op_cost.cost(op));
+    if let Some(_var_cost) = variable_surcharge(op, op_cost) {
+        todo!()
+    }
 
     let is_cf = is_branching_op(op) || matches!(op,
         Operator::If {..} |
