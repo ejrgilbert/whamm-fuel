@@ -7,7 +7,7 @@ function #0 (3 instructions in slice):
     the function slice:
         0	~ Block { blockty: Empty }
         1	  I32Const { value: 0 }
-        2	+ I32Load { memarg: MemArg { align: 2, max_align: 2, offset: 0, memory: 0 } }
+        2	+ I32Load { memarg: MemArg { align: 2, max_align: 2, offset: 0, target: Memory(0), ordering: None } }
         	! >>3
         3	- BrIf { relative_depth: 0 }
         4	  I32Const { value: 3 }

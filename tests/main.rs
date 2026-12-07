@@ -99,8 +99,8 @@ fn test_mem_ops3() {
     );
     test.add_base_case(
         1,
-        Exp::new_exact(4, 4),
-        Exp::new_exact(4, 4)
+        Exp::new_exact(5, 4),
+        Exp::new_exact(5, 4)
     );
 
     run_test(test);

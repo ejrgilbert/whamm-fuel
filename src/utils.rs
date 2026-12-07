@@ -215,7 +215,17 @@ pub fn stack_effects(op: &Operator, wasm: &Module) -> (usize, usize) {
         Operator::MemoryCopy { .. } |
         Operator::MemoryFill { .. } |
         Operator::TableInit { .. } |
-        Operator::TableCopy { .. } => (3, 1),
+        Operator::TableCopy { .. } |
+        Operator::TableFill { .. } => (3, 1),
+        Operator::TableGrow { .. } => (2, 1),
+        Operator::ArrayNew { .. } => (2, 1),
+        Operator::ArrayNewDefault { .. } => (1, 1),
+        Operator::ArrayNewData { .. } |
+        Operator::ArrayNewElem { .. } => (2, 1),
+        Operator::ArrayCopy { .. } => (5, 1),
+        Operator::ArrayFill { .. } => (4, 1),
+        Operator::ArrayInitData { .. } |
+        Operator::ArrayInitElem { .. } => (4, 1),
         Operator::DataDrop { .. } |
         Operator::ElemDrop { .. } => (0, 0),
         _ => todo!("op not supported: {op:?}")

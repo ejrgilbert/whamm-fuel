@@ -27,7 +27,7 @@ pub fn do_analysis<W: WriteColor>(mut out: W, wasm_bytes: &[u8], cfg: &FuelConfi
     let func_taints = analyze(&mut wasm);
 
     // create the slices
-    let mut slices = slice_program(&func_taints, &wasm);
+    let mut slices = slice_program(&func_taints, &cfg.op_cost, &wasm);
     save_structure(&mut slices, &func_taints, &wasm);
     reduce_slice(&mut slices, &func_taints, &wasm);
 
@@ -97,6 +97,7 @@ fn flush_fid_mapping<W: WriteColor>(mut out: W, sty: &str, fid_map: &HashMap<u32
             print_call_params_for_state_req(&mut out, tabs, "CALLS", req_state.get(&StateType::Call).unwrap())?;
             print_call_params_for_state_req(&mut out, tabs, "CALL_INDIRECTS", req_state.get(&StateType::CallIndirect).unwrap())?;
             print_params_for_state_req(&mut out, tabs, "TAKEN (for a branch)", req_state.get(&StateType::Taken).unwrap())?;
+            print_params_for_state_req(&mut out, tabs, "VAR_COST (surcharge amount)", req_state.get(&StateType::VarCost).unwrap())?;
 
             writeln!(out, )?;
         }

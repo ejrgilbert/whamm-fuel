@@ -6,6 +6,7 @@ use wirm::ir::module::module_globals::{GlobalKind, ImportedGlobal, LocalGlobal};
 use wirm::wasmparser::Operator;
 use crate::analyze::{FuncState, InstrInfo, OpKind, Origin};
 use crate::cfg::{Cfg, LoopRegion};
+use crate::cost::{variable_surcharge, OperatorCost};
 use crate::utils::is_branching_op;
 
 /// Result of the slice analysis.
@@ -63,9 +64,14 @@ pub struct Slice {
 
     /// This is for the minimum slice, stores the needed `taken` state
     pub(crate) taken: HashMap<usize, DataType>,
+
+    /// variable-cost op instruction indices that are kept in this region, mapping to
+    /// (type of the captured runtime `amount`, per-unit surcharge). The generated
+    /// fuel function charges `surcharge * amount` for each of these.
+    pub(crate) var_cost: HashMap<usize, (DataType, u8)>,
 }
 
-pub fn slice_program(func_taints: &[FuncState], wasm: &Module) -> Vec<SliceResult> {
+pub fn slice_program(func_taints: &[FuncState], op_cost: &OperatorCost, wasm: &Module) -> Vec<SliceResult> {
     let mut results = Vec::new();
     for taint in func_taints.iter() {
         let lf = wasm.functions.unwrap_local(FunctionID(taint.fid)).expect(&format!("No local function with ID: {}", taint.fid));
@@ -79,10 +85,10 @@ pub fn slice_program(func_taints: &[FuncState], wasm: &Module) -> Vec<SliceResul
         let mut result = SliceResult::new(taint.fid, taint.total_params);
         // The whole function body is one region; each loop body is an additional
         // region (generating its own function that models a single iteration).
-        slice_region(&mut result, taint.fid, String::new(), 0, body.len(), &taint.instrs, params, loops, wasm);
+        slice_region(&mut result, taint.fid, String::new(), 0, body.len(), &taint.instrs, params, loops, op_cost, wasm);
         for l in loops {
             // the loop body is `header + 1 .. end`
-            slice_region(&mut result, taint.fid, format!("_loop_at_{}", l.header), l.header + 1, l.end, &taint.instrs, params, loops, wasm);
+            slice_region(&mut result, taint.fid, format!("_loop_at_{}", l.header), l.header + 1, l.end, &taint.instrs, params, loops, op_cost, wasm);
         }
         results.push(result);
     }
@@ -91,7 +97,7 @@ pub fn slice_program(func_taints: &[FuncState], wasm: &Module) -> Vec<SliceResul
 
 /// Backward slice over the region `[start, end)` of a function body, excludes nested loops.
 fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: usize, end: usize,
-                instrs_info: &[InstrInfo], func_params: &[DataType], loops: &[LoopRegion], wasm: &Module) {
+                instrs_info: &[InstrInfo], func_params: &[DataType], loops: &[LoopRegion], op_cost: &OperatorCost, wasm: &Module) {
     let op_at = |instr_idx: usize| -> &Operator {
         let lf = wasm.functions.unwrap_local(FunctionID(fid)).expect(&format!("No local function with ID: {fid}"));
         lf.body.instructions.get_ops().get(instr_idx).unwrap()
@@ -238,6 +244,18 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
         }
     }
 
+    // Forward-scan the region for variable-cost ops.
+    let mut included_var_cost: HashMap<usize, (DataType, u8)> = HashMap::new();
+    for i in start..end {
+        if owned(i) {
+            if let Some(surcharge) = variable_surcharge(op_at(i), op_cost) {
+                if surcharge != 0 {
+                    included_var_cost.insert(i, (DataType::I32, surcharge));
+                }
+            }
+        }
+    }
+
     result.add_slice(
         start,
         Slice {
@@ -251,6 +269,7 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
             mem: included_mem,
             calls: included_calls,
             call_indirects: included_call_indirects,
+            var_cost: included_var_cost,
             ..Default::default()
         }
     );
