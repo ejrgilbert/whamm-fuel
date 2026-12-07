@@ -1,0 +1,71 @@
+================
+==== SLICES ====
+================
+function #0 (0 instructions in slice):
+    the function slice:
+        0	  I32Const { value: 0 }
+        1	  I32Const { value: 4 }
+        2	  LocalGet { local_index: 0 }
+        3	  MemoryCopy { dst_mem: 0, src_mem: 0 }
+        	! >>4
+        4	  End
+
+function #1 (0 instructions in slice):
+    the function slice:
+        0	  I32Const { value: 0 }
+        1	  I32Const { value: 0 }
+        2	  LocalGet { local_index: 0 }
+        3	  MemoryFill { mem: 0 }
+        	! >>4
+        4	  End
+
+function #2 (0 instructions in slice):
+    the function slice:
+        0	  I32Const { value: 0 }
+        1	  I32Const { value: 0 }
+        2	  LocalGet { local_index: 0 }
+        3	  MemoryInit { data_index: 0, mem: 0 }
+        	! >>4
+        4	  End
+
+===========================
+==== FID MAPPING (max) ====
+===========================
+0 -> 0:exact0
+    ---- Requested VAR_COST (surcharge amount):
+    3: arg2@param0
+
+1 -> 1:exact1
+    ---- Requested VAR_COST (surcharge amount):
+    3: arg2@param0
+
+2 -> 2:exact2
+    ---- Requested VAR_COST (surcharge amount):
+    3: arg2@param0
+
+
+===========================
+==== FID MAPPING (min) ====
+===========================
+0 -> 0:exact0
+    ---- Requested VAR_COST (surcharge amount):
+    3: arg2@param0
+
+1 -> 1:exact1
+    ---- Requested VAR_COST (surcharge amount):
+    3: arg2@param0
+
+2 -> 2:exact2
+    ---- Requested VAR_COST (surcharge amount):
+    3: arg2@param0
+
+
+====================
+==== FLUSH WASM ====
+====================
+Wrote generated Wasm to output/tests/mem-bulk-max.wasm
+
+====================
+==== FLUSH WASM ====
+====================
+Wrote generated Wasm to output/tests/mem-bulk-min.wasm

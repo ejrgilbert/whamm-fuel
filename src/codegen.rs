@@ -9,7 +9,7 @@ use wirm::module_builder::AddLocal;
 use wirm::wasmparser::Operator;
 use crate::analyze::FuncState;
 use crate::config::CompType;
-use crate::cost::OperatorCost;
+use crate::cost::{variable_surcharge, OperatorCost, VarCost};
 use crate::slice::{Slice, SliceResult};
 use crate::utils::is_branching_op;
 
@@ -106,7 +106,7 @@ fn gen_func<'a, 'b>(spec_name: &str, cost_map: &mut HashMap<usize, i64>, orig_fi
             state.reset_cost();
             cost_map.insert(i, cost);
         }
-        emit_var_cost(i, &fuel, &state, &mut new_func);
+        emit_var_cost(i, op, op_cost, &fuel, &state, &mut new_func);
 
         if in_slice | in_support {
             // Generate opcode that needs to be placed here in the generated function
@@ -239,10 +239,8 @@ pub(crate) struct CodeGenState {
 
     pub(crate) for_taken: HashMap<usize, ReqState>,
 
-    // Variable-cost ops: the captured runtime `amount` param
+    // Variable-cost ops
     pub(crate) for_var_cost: HashMap<usize, ReqState>,
-    // the per-unit surcharge amt of the op (keyed by instr idx)
-    pub(crate) var_surcharge: HashMap<usize, u8>,
 
     // Used to track the current cost of the basic block
     // Once we reach a branching opcode, we need to gen the
@@ -265,7 +263,7 @@ impl CodeGenState {
         let for_mem = process_needed_state(&slice.mem, &mut used_params);
         let for_calls = process_needed_call(&slice.calls, &mut used_params);
         let for_call_indirects = process_needed_call(&slice.call_indirects, &mut used_params);
-        let (for_var_cost, var_surcharge) = process_var_cost(&slice.var_cost, &mut used_params);
+        let for_var_cost = process_var_cost(&slice.var_cost, &mut used_params);
 
         fn process_needed_call(needed_state: &HashMap<(usize, usize), DataType>, used_params: &mut Vec<DataType>) -> HashMap<usize, ReqState> {
             let mut res = HashMap::default();
@@ -291,18 +289,16 @@ impl CodeGenState {
             for_calls,
             for_call_indirects,
             for_var_cost,
-            var_surcharge,
             ..Self::default()
         }, used_params)
     }
     fn new_min(slice: &Slice) -> (Self, Vec<DataType>) {
         let mut used_params = Vec::new();
         let for_taken = process_needed_state(&slice.taken, &mut used_params);
-        let (for_var_cost, var_surcharge) = process_var_cost(&slice.var_cost, &mut used_params);
+        let for_var_cost = process_var_cost(&slice.var_cost, &mut used_params);
         (Self {
             for_taken,
             for_var_cost,
-            var_surcharge,
             ..Self::default()
         }, used_params)
     }
@@ -358,12 +354,18 @@ impl Display for ReqState {
     }
 }
 
-/// Allocate one captured-amount param per variable-cost op
-pub(crate) fn process_var_cost(var_cost: &HashMap<usize, (DataType, u8)>, used_params: &mut Vec<DataType>) -> (HashMap<usize, ReqState>, HashMap<usize, u8>) {
-    let surcharges: HashMap<usize, u8> = var_cost.iter().map(|(idx, (_, s))| (*idx, *s)).collect();
-    let types: HashMap<usize, DataType> = var_cost.iter().map(|(idx, (dt, _))| (*idx, *dt)).collect();
-    let reqs = process_needed_state(&types, used_params);
-    (reqs, surcharges)
+pub(crate) fn process_var_cost(var_cost: &HashMap<usize, VarCost>, used_params: &mut Vec<DataType>) -> HashMap<usize, ReqState> {
+    let mut reqs = HashMap::default();
+    let mut sorted: Vec<&usize> = var_cost.keys().collect();
+    sorted.sort();
+    for opidx in sorted {
+        let VarCost { amount_ty, arg_num, .. } = var_cost.get(opidx).unwrap();
+        reqs.insert(*opidx, ReqState {
+            req_state: vec![ StackVal::Arg { num: *arg_num, gen_param_id: used_params.len() as u32 }]
+        });
+        used_params.push(*amount_ty);
+    }
+    reqs
 }
 
 pub(crate) fn process_needed_state<T: Clone + Eq + Hash + Ord>(needed_state: &HashMap<T, DataType>, used_params: &mut Vec<DataType>) -> HashMap<T, ReqState> {
@@ -392,12 +394,12 @@ fn handle_reqs<'a>(req_state: Option<&ReqState>, func: &mut FunctionBuilder<'a>)
 }
 
 /// If `opidx` is a variable-cost op, that fuel calculation. Returns whether anything was emitted.
-pub(crate) fn emit_var_cost<'a>(opidx: usize, fuel: &LocalID, gen_state: &CodeGenState, func: &mut FunctionBuilder<'a>) -> bool {
+pub(crate) fn emit_var_cost<'a>(opidx: usize, op: &Operator, op_cost: &OperatorCost, fuel: &LocalID, gen_state: &CodeGenState, func: &mut FunctionBuilder<'a>) -> bool {
     let Some(reqs) = gen_state.for_var_cost.get(&opidx) else {
         return false;
     };
-    let surcharge = *gen_state.var_surcharge.get(&opidx)
-        .expect("variable-cost op is missing its surcharge") as i64;
+    let surcharge = variable_surcharge(op, op_cost)
+        .expect("op in `for_var_cost` must have a variable surcharge").charge as i64;
     let amount = reqs.req_state.first().expect("variable-cost op is missing its captured amount");
 
     // fuel += surcharge * amount

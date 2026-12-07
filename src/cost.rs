@@ -1,34 +1,48 @@
 //! Fuel cost model for Wasm operators using `wasmtime`'s `OperatorCost`
 
 pub use wasmtime::OperatorCost;
+use wirm::DataType;
 use wirm::wasmparser::Operator;
 
-/// The per-unit (per-byte / per-element / per-page) surcharge an operator incurs
-/// on top of its flat [`OperatorCost::cost`], for operators whose work depends on
-/// a runtime operand.
-pub fn variable_surcharge(op: &Operator, op_cost: &OperatorCost) -> Option<u8> {
-    let amt = match op {
-        Operator::MemoryCopy { .. } => op_cost.variable.memory_copy_per_byte,
-        Operator::MemoryFill { .. } => op_cost.variable.memory_fill_per_byte,
-        Operator::MemoryInit { .. } => op_cost.variable.memory_init_per_byte,
-        Operator::MemoryGrow { .. } => op_cost.variable.memory_grow_per_page,
-        
-        Operator::TableCopy { .. } => op_cost.variable.table_copy_per_element,
-        Operator::TableFill { .. } => op_cost.variable.table_fill_per_element,
-        Operator::TableInit { .. } => op_cost.variable.table_init_per_element,
-        Operator::TableGrow { .. } => op_cost.variable.table_grow_per_element,
-        
-        Operator::ArrayNew { .. } => op_cost.variable.array_new_per_element,
-        Operator::ArrayNewDefault { .. } => op_cost.variable.array_new_default_per_element,
-        Operator::ArrayNewData { .. } => op_cost.variable.array_new_data_per_element,
-        Operator::ArrayNewElem { .. } => op_cost.variable.array_new_elem_per_element,
-        Operator::ArrayCopy { .. } => op_cost.variable.array_copy_per_element,
-        Operator::ArrayFill { .. } => op_cost.variable.array_fill_per_element,
-        Operator::ArrayInitData { .. } => op_cost.variable.array_init_data_per_element,
-        Operator::ArrayInitElem { .. } => op_cost.variable.array_init_elem_per_element,
-        
+/// The profile of an operator whose work depends on a runtime operand.
+#[derive(Clone, Copy, Debug)]
+pub struct VarCost {
+    /// Per-unit charge (per byte / element / page).
+    pub charge: u8,
+    /// Type of the captured `amount` operand.
+    pub amount_ty: DataType,
+    /// Index of the `amount` operand among the op's incoming arguments.
+    pub arg_num: usize,
+}
+
+pub fn variable_surcharge(op: &Operator, op_cost: &OperatorCost) -> Option<VarCost> {
+    let v = &op_cost.variable;
+
+    let (surcharge, arg_num) = match op {
+        Operator::MemoryCopy { .. } => (v.memory_copy_per_byte, 2),      // (dst, src, len)
+        Operator::MemoryFill { .. } => (v.memory_fill_per_byte, 2),      // (dst, val, len)
+        Operator::MemoryInit { .. } => (v.memory_init_per_byte, 2),      // (dst, off, len)
+        Operator::MemoryGrow { .. } => (v.memory_grow_per_page, 0),      // (delta)
+
+        Operator::TableCopy { .. } => (v.table_copy_per_element, 2),     // (dst, src, len)
+        Operator::TableFill { .. } => (v.table_fill_per_element, 2),     // (dst, val, len)
+        Operator::TableInit { .. } => (v.table_init_per_element, 2),     // (dst, off, len)
+        Operator::TableGrow { .. } => (v.table_grow_per_element, 1),     // (init, delta)
+
+        Operator::ArrayNew { .. } => (v.array_new_per_element, 1),             // (val, len)
+        Operator::ArrayNewDefault { .. } => (v.array_new_default_per_element, 0), // (len)
+        Operator::ArrayNewData { .. } => (v.array_new_data_per_element, 1),    // (off, len)
+        Operator::ArrayNewElem { .. } => (v.array_new_elem_per_element, 1),    // (off, len)
+        Operator::ArrayCopy { .. } => (v.array_copy_per_element, 4),  // (dst,di,src,si,len)
+        Operator::ArrayFill { .. } => (v.array_fill_per_element, 3),  // (arr, i, val, len)
+        Operator::ArrayInitData { .. } => (v.array_init_data_per_element, 3), // (arr,i,si,len)
+        Operator::ArrayInitElem { .. } => (v.array_init_elem_per_element, 3), // (arr,i,si,len)
+
         _ => return None,
     };
-    
-    Some(amt)
+
+    if surcharge == 0 {
+        return None;
+    }
+    Some(VarCost { amount_ty: DataType::I32, charge: surcharge, arg_num })
 }

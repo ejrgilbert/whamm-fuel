@@ -6,7 +6,7 @@ use wirm::ir::module::module_globals::{GlobalKind, ImportedGlobal, LocalGlobal};
 use wirm::wasmparser::Operator;
 use crate::analyze::{FuncState, InstrInfo, OpKind, Origin};
 use crate::cfg::{Cfg, LoopRegion};
-use crate::cost::{variable_surcharge, OperatorCost};
+use crate::cost::{variable_surcharge, OperatorCost, VarCost};
 use crate::utils::is_branching_op;
 
 /// Result of the slice analysis.
@@ -65,10 +65,8 @@ pub struct Slice {
     /// This is for the minimum slice, stores the needed `taken` state
     pub(crate) taken: HashMap<usize, DataType>,
 
-    /// variable-cost op instruction indices that are kept in this region, mapping to
-    /// (type of the captured runtime `amount`, per-unit surcharge). The generated
-    /// fuel function charges `surcharge * amount` for each of these.
-    pub(crate) var_cost: HashMap<usize, (DataType, u8)>,
+    /// variable-cost op instruction indices kept in this region
+    pub(crate) var_cost: HashMap<usize, VarCost>,
 }
 
 pub fn slice_program(func_taints: &[FuncState], op_cost: &OperatorCost, wasm: &Module) -> Vec<SliceResult> {
@@ -245,13 +243,11 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
     }
 
     // Forward-scan the region for variable-cost ops.
-    let mut included_var_cost: HashMap<usize, (DataType, u8)> = HashMap::new();
+    let mut included_var_cost: HashMap<usize, VarCost> = HashMap::new();
     for i in start..end {
         if owned(i) {
-            if let Some(surcharge) = variable_surcharge(op_at(i), op_cost) {
-                if surcharge != 0 {
-                    included_var_cost.insert(i, (DataType::I32, surcharge));
-                }
+            if let Some(var_cost) = variable_surcharge(op_at(i), op_cost) {
+                included_var_cost.insert(i, var_cost);
             }
         }
     }

@@ -97,7 +97,7 @@ fn flush_fid_mapping<W: WriteColor>(mut out: W, sty: &str, fid_map: &HashMap<u32
             print_call_params_for_state_req(&mut out, tabs, "CALLS", req_state.get(&StateType::Call).unwrap())?;
             print_call_params_for_state_req(&mut out, tabs, "CALL_INDIRECTS", req_state.get(&StateType::CallIndirect).unwrap())?;
             print_params_for_state_req(&mut out, tabs, "TAKEN (for a branch)", req_state.get(&StateType::Taken).unwrap())?;
-            print_params_for_state_req(&mut out, tabs, "VAR_COST (surcharge amount)", req_state.get(&StateType::VarCost).unwrap())?;
+            print_call_params_for_state_req(&mut out, tabs, "VAR_COST (surcharge amount)", req_state.get(&StateType::VarCost).unwrap())?;
 
             writeln!(out, )?;
         }

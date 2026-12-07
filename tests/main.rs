@@ -168,3 +168,12 @@ fn test_params_edge1() {
     );
     run_test(test);
 }
+#[test]
+fn test_mem_bulk() {
+    let mut test = Test::new("mem-bulk");
+    test.add_base_case(0, Exp::new_exact(5, 4), Exp::new_exact(5, 4));
+    test.add_base_case(1, Exp::new_exact(5, 4), Exp::new_exact(5, 4));
+    test.add_base_case(2, Exp::new_exact(5, 4), Exp::new_exact(5, 4));
+    run_test(test);
+}
+
