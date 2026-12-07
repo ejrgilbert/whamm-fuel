@@ -3,10 +3,10 @@ use std::fmt::{Display, Formatter};
 use std::fs;
 use std::io::Write;
 use termcolor::{ColorSpec, WriteColor};
-use wasi_common::sync::{add_to_linker, WasiCtxBuilder};
-use wasi_common::WasiCtx;
 use wasmtime::{Engine, ExternType, FuncType, Instance, Linker, Module, Store, Val, ValType, V128};
+use wasmtime_wasi::WasiCtx;
 use whamm_fuel::config::{CompType, FuelConfig};
+use whamm_fuel::cost::OperatorCost;
 use whamm_fuel::run::do_analysis;
 use whamm_fuel::config::CompType::{Approx, Exact};
 
@@ -129,13 +129,18 @@ fn run_test_internal(test: &Test) -> anyhow::Result<()> {
         fuel: 1000,
         max: out_max_path.parse()?,
         min: out_min_path.parse()?,
-        comp_type: Exact
+        comp_type: Exact,
+        op_cost: OperatorCost::default()
     })?;
 
     // 0. Check the expected output information.
     println!("[test] Is output as expected?");
-    let exp_output = fs::read_to_string(exp_path)?;
     let output = String::from_utf8(buf.buf)?;
+    // Set UPDATE_FIXTURES=1 to regenerate the expected-output files in place.
+    if std::env::var("UPDATE_FIXTURES").is_ok() {
+        fs::write(&exp_path, output.trim())?;
+    }
+    let exp_output = fs::read_to_string(exp_path)?;
     assert_eq!(output.trim(), exp_output.trim());
 
     // 1. Is the output wasm file VALID?
@@ -244,23 +249,24 @@ fn gen_val(literal: i32, ty: ValType) -> Val {
     }
 }
 
-fn instantiate(engine: &Engine, wasm: &Module) -> anyhow::Result<(Instance, Store<WasiCtx>)> {
-    // Provide WASI imports/store (if there are any); all instances in the store
-    // share this context. `WasiCtxBuilder` provides a number of ways to
-    // configure what the target program will have access to.
-    let wasi = WasiCtxBuilder::new()
+fn instantiate(
+    engine: &Engine,
+    wasm: &Module,
+) -> anyhow::Result<(Instance, Store<wasmtime_wasi::p1::WasiP1Ctx>)> {
+    // Configure WASI.
+    let wasi = WasiCtx::builder()
         .inherit_stdio()
-        .inherit_args()?
-        .inherit_env()?
-        .build();
+        .inherit_args()
+        .inherit_env()
+        .build_p1();
 
     let mut store = Store::new(engine, wasi);
 
-    // Set up a linker that knows about WASI
+    // Set up a linker with WASI Preview 1 support.
     let mut linker = Linker::new(engine);
-    add_to_linker(&mut linker, |ctx: &mut WasiCtx| ctx)?;
+    wasmtime_wasi::p1::add_to_linker_sync(&mut linker, |ctx| ctx)?;
 
-    // Instantiate the module with the linker (this links in WASI)
+    // Instantiate the module.
     let instance = linker.instantiate(&mut store, wasm)?;
 
     Ok((instance, store))

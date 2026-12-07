@@ -9,6 +9,7 @@ use wirm::module_builder::AddLocal;
 use wirm::wasmparser::Operator;
 use crate::analyze::FuncState;
 use crate::config::CompType;
+use crate::cost::OperatorCost;
 use crate::slice::{Slice, SliceResult};
 use crate::utils::is_branching_op;
 
@@ -16,6 +17,7 @@ pub fn codegen<'a, 'b>(ty: &CompType, slices: &mut [SliceResult],
                        new_state: fn(&Slice) -> (CodeGenState, Vec<DataType>),
                        in_slice: fn(usize, &Slice) -> bool,
                        gen_op: fn(usize, &Operator<'a>, &LocalID, &CodeGenState, &mut FunctionBuilder<'b>),
+                       op_cost: &OperatorCost,
                        funcs: &[FuncState], wasm: &Module<'a>, gen_wasm: &mut Module<'b>) -> CodeGenResult where 'a : 'b {
     let mut func_map = HashMap::new();
     // maps from `instr_idx` -> cost of block
@@ -25,11 +27,11 @@ pub fn codegen<'a, 'b>(ty: &CompType, slices: &mut [SliceResult],
         // ORIGINAL function, not the generated functions (there can be many per original function
         // due to how we handle `loop` blocks.
         let mut cost_map = HashMap::new();
-        let lf = wasm.functions.unwrap_local(FunctionID(func.fid));
+        let lf = wasm.functions.unwrap_local(FunctionID(func.fid)).expect(&format!("No local function with ID: {}", func.fid));
 
         let body = &lf.body.instructions;
 
-        let generated_funcs = gen_from_slices(func.fid, body.get_ops(), func_slices, new_state, in_slice, gen_op, &mut cost_map, ty, gen_wasm);
+        let generated_funcs = gen_from_slices(func.fid, body.get_ops(), func_slices, new_state, in_slice, gen_op, op_cost, &mut cost_map, ty, gen_wasm);
         func_map.insert(func.fid, generated_funcs);
 
         cost_maps.push(cost_map);
@@ -45,7 +47,8 @@ fn gen_from_slices<'a, 'b>(orig_fid: u32, body: &[Operator<'a>], func_slices: &S
                            new_state: fn(&Slice) -> (CodeGenState, Vec<DataType>),
                            in_slice: fn(usize, &Slice) -> bool,
                            gen_op: fn(usize, &Operator<'a>, &LocalID, &CodeGenState, &mut FunctionBuilder<'b>),
-                           cost_map: &mut HashMap<usize, u64>, ty: &CompType, gen_wasm: &mut Module<'b>) -> Vec<GeneratedFunc> where 'a: 'b {
+                           op_cost: &OperatorCost,
+                           cost_map: &mut HashMap<usize, i64>, ty: &CompType, gen_wasm: &mut Module<'b>) -> Vec<GeneratedFunc> where 'a: 'b {
     let mut generated_funcs = vec![];
 
     // One generated function per slice, in ascending start order so exports are
@@ -54,16 +57,17 @@ fn gen_from_slices<'a, 'b>(orig_fid: u32, body: &[Operator<'a>], func_slices: &S
     starts.sort();
     for start in starts {
         let slice = &func_slices.slices[&start];
-        gen_func(&slice.spec_name, cost_map, orig_fid, body, slice, new_state, in_slice, gen_op, func_slices, ty, gen_wasm, &mut generated_funcs);
+        gen_func(&slice.spec_name, cost_map, orig_fid, body, slice, new_state, in_slice, gen_op, op_cost, func_slices, ty, gen_wasm, &mut generated_funcs);
     }
 
     generated_funcs
 }
 
-fn gen_func<'a, 'b>(spec_name: &str, cost_map: &mut HashMap<usize, u64>, orig_fid: u32, body: &[Operator<'a>], slice: &Slice,
+fn gen_func<'a, 'b>(spec_name: &str, cost_map: &mut HashMap<usize, i64>, orig_fid: u32, body: &[Operator<'a>], slice: &Slice,
                     new_state: fn(&Slice) -> (CodeGenState, Vec<DataType>),
                     in_slice: fn(usize, &Slice) -> bool,
                     gen_op: fn(usize, &Operator<'a>, &LocalID, &CodeGenState, &mut FunctionBuilder<'b>),
+                    op_cost: &OperatorCost,
                     func_slices: &SliceResult, ty: &CompType, gen_wasm: &mut Module<'b>, generated_funcs: &mut Vec<GeneratedFunc>) where 'a: 'b {
     let (mut state, used_params) = new_state(slice);     // one instance of state per function!
     let fuel_ty = DataType::I64;
@@ -93,7 +97,7 @@ fn gen_func<'a, 'b>(spec_name: &str, cost_map: &mut HashMap<usize, u64>, orig_fi
 
         let in_slice = in_slice(i, slice);
         let in_support = slice.instrs_support.contains(&i);
-        let do_fuel_before = calc_op_cost(in_slice | in_support, i == end - 1, op, &mut state);
+        let do_fuel_before = calc_op_cost(in_slice | in_support, i == end - 1, op, op_cost, &mut state);
 
         if do_fuel_before {
             // Generate the fuel decrement
@@ -136,9 +140,9 @@ fn gen_func<'a, 'b>(spec_name: &str, cost_map: &mut HashMap<usize, u64>, orig_fi
 /// - support_opcode: whether this opcode should be included in the generated function.
 /// - do_fuel_before: whether we should compute the fuel implications at this location
 ///   (before emitting this opcode).
-fn calc_op_cost(is_in_slice: bool, at_func_end: bool, op: &Operator, state: &mut CodeGenState) -> bool {
+fn calc_op_cost(is_in_slice: bool, at_func_end: bool, op: &Operator, op_cost: &OperatorCost, state: &mut CodeGenState) -> bool {
     // compute and increment the cost to calculate for this block
-    state.add_cost(op_cost(op));
+    state.add_cost(op_cost.cost(op));
 
     let is_cf = is_branching_op(op) || matches!(op,
         Operator::If {..} |
@@ -158,11 +162,6 @@ fn calc_op_cost(is_in_slice: bool, at_func_end: bool, op: &Operator, state: &mut
     }
 }
 
-fn op_cost(_op: &Operator) -> u64 {
-    // TODO: assumes 1 for now
-    1
-}
-
 fn gen_fuel_comp(fuel: &LocalID, ty: &CompType, state: &mut CodeGenState, func: &mut FunctionBuilder) {
     match ty {
         CompType::Exact => gen_fuel_comp_exact(fuel, state, func),
@@ -173,7 +172,7 @@ fn gen_fuel_comp(fuel: &LocalID, ty: &CompType, state: &mut CodeGenState, func: 
 fn gen_fuel_comp_exact(fuel: &LocalID, state: &mut CodeGenState, func: &mut FunctionBuilder) {
     if state.curr_cost > 0 {
         func.local_get(*fuel);
-        func.i64_const(state.curr_cost as i64);
+        func.i64_const(state.curr_cost);
         func.i64_add();
         func.local_set(*fuel);
     }
@@ -189,7 +188,7 @@ pub(crate) mod min;
 
 pub struct CodeGenResult {
     /// The instr_idx and the cost calculation to insert at that location!
-    pub cost_maps: Vec<HashMap<usize, u64>>,
+    pub cost_maps: Vec<HashMap<usize, i64>>,
     /// We can generate 1->many functions per original function
     pub func_map: HashMap<u32, Vec<GeneratedFunc>>
 }
@@ -244,7 +243,7 @@ pub(crate) struct CodeGenState {
     // cost computation before branching!
     // 1. generate computation
     // 2. curr_cost = 0
-    curr_cost: u64
+    curr_cost: i64
 }
 impl CodeGenState {
     fn new_max(slice: &Slice) -> (Self, Vec<DataType>) {
@@ -296,7 +295,7 @@ impl CodeGenState {
         }, used_params)
     }
     // ----- COST
-    fn add_cost(&mut self, cost: u64) {
+    fn add_cost(&mut self, cost: i64) {
         self.curr_cost += cost;
     }
     fn reset_cost(&mut self) {

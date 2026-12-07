@@ -9,13 +9,12 @@ name = "whamm_fuel"
 path = "src/main.rs"
 
 [dependencies]
-wirm = "=2.2.0"
+wirm = "5.2.0"
 anyhow = "1.0"
 clap = { version = "4.1", features = ["derive"] }
 termcolor = "1.4.1"
+wasmtime = "51.0.1"
+wasmtime-wasi = "51.0.1"
 
 [dev-dependencies]
-# To check validity of modules
-wasmtime = "38.0.3"
-wasi-common = "38.0.3"
 termcolor = "1.4.1"

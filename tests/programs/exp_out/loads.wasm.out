@@ -8,15 +8,15 @@ function #0 (3 instructions in slice):
         0	~ Block { blockty: Empty }
         1	  I32Const { value: 0 }
         2	+ I32Load { memarg: MemArg { align: 2, max_align: 2, offset: 0, memory: 0 } }
-        	! >>4
+        	! >>3
         3	- BrIf { relative_depth: 0 }
         4	  I32Const { value: 3 }
-        	! >>2
-        5	- Return
         	! >>1
+        5	- Return
+        	! >>0
         6	~ End
         7	  I32Const { value: 4 }
-        	! >>2
+        	! >>1
         8	  End
 
 ===========================

@@ -8,7 +8,7 @@ use crate::utils::is_branching_op;
 pub(crate) fn reduce_slice(slices: &mut [SliceResult], funcs: &[FuncState], wasm: &Module) {
     for (result, func) in slices.iter_mut().zip(funcs.iter()) {
         for (_instr_idx, slice) in result.slices.iter_mut() {
-            let lf = wasm.functions.unwrap_local(FunctionID(func.fid));
+            let lf = wasm.functions.unwrap_local(FunctionID(func.fid)).expect(&format!("No local function with ID: {}", func.fid));;
             let body = &lf.body.instructions;
 
             for (i, op) in body.get_ops().iter().enumerate() {

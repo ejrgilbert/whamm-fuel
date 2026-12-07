@@ -94,7 +94,7 @@ struct FuncTaint {
 impl FuncTaint {
     fn new(wasm: &Module, fid: FunctionID) -> FuncTaint {
         // number of locals is total_params + num_locals!
-        let lf = wasm.functions.unwrap_local(FunctionID(*fid));
+        let lf = wasm.functions.unwrap_local(FunctionID(*fid)).expect(&format!("No local function with ID: {fid}"));
         let Some(Types::FuncType { params: total_params, results: total_results , ..}) = wasm.types.get(lf.ty_id) else {
             panic!("Should have found a function type!");
         };

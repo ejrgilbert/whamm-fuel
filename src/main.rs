@@ -5,6 +5,7 @@ use crate::config::FuelConfig;
 use crate::run::do_analysis;
 
 mod config;
+mod cost;
 mod run;
 mod utils;
 mod analyze;

@@ -20,6 +20,10 @@ pub struct FuelConfig {
     /// Whether the fuel computation should be "exact" or "approx"-imated.
     #[arg(short, long, value_parser)]
     pub comp_type: CompType,
+    /// The per-operator fuel cost model. Not exposed on the CLI; programmatic
+    /// callers can override it, otherwise the preset default is used.
+    #[clap(skip)]
+    pub op_cost: crate::cost::OperatorCost,
 }
 
 #[derive(Debug, Clone)]

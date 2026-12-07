@@ -68,7 +68,7 @@ pub struct Slice {
 pub fn slice_program(func_taints: &[FuncState], wasm: &Module) -> Vec<SliceResult> {
     let mut results = Vec::new();
     for taint in func_taints.iter() {
-        let lf = wasm.functions.unwrap_local(FunctionID(taint.fid));
+        let lf = wasm.functions.unwrap_local(FunctionID(taint.fid)).expect(&format!("No local function with ID: {}", taint.fid));
         let Some(Types::FuncType { params , ..}) = wasm.types.get(lf.ty_id) else {
             panic!("Should have found a function type!");
         };
@@ -93,7 +93,7 @@ pub fn slice_program(func_taints: &[FuncState], wasm: &Module) -> Vec<SliceResul
 fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: usize, end: usize,
                 instrs_info: &[InstrInfo], func_params: &[DataType], loops: &[LoopRegion], wasm: &Module) {
     let op_at = |instr_idx: usize| -> &Operator {
-        let lf = wasm.functions.unwrap_local(FunctionID(fid));
+        let lf = wasm.functions.unwrap_local(FunctionID(fid)).expect(&format!("No local function with ID: {fid}"));
         lf.body.instructions.get_ops().get(instr_idx).unwrap()
     };
     // An instruction belongs to this region if it's in `[start, end)` and not in a loop body.
@@ -275,7 +275,7 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
 
 pub fn save_structure(slices: &mut [SliceResult], funcs: &[FuncState], wasm: &Module) {
     for (result, func) in slices.iter_mut().zip(funcs.iter()) {
-        let lf = wasm.functions.unwrap_local(FunctionID(func.fid));
+        let lf = wasm.functions.unwrap_local(FunctionID(func.fid)).expect(&format!("No local function with ID: {}", func.fid));
         let body = lf.body.instructions.get_ops();
         let cfg = Cfg::build(body);
         let enclosing = enclosing_constructs(body);

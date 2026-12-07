@@ -6,10 +6,11 @@ use wirm::wasmparser::Operator;
 use crate::analyze::FuncState;
 use crate::codegen::{codegen, handle_reqs, CodeGenResult, CodeGenState};
 use crate::config::CompType;
+use crate::cost::OperatorCost;
 use crate::slice::{Slice, SliceResult};
 
-pub fn codegen_max<'a, 'b>(ty: &CompType, slices: &mut [SliceResult], funcs: &[FuncState], wasm: &Module<'a>, gen_wasm: &mut Module<'b>) -> CodeGenResult where 'a : 'b {
-    codegen(ty, slices, CodeGenState::new_max, in_max_slice, gen_op, funcs, wasm, gen_wasm)
+pub fn codegen_max<'a, 'b>(ty: &CompType, slices: &mut [SliceResult], funcs: &[FuncState], op_cost: &OperatorCost, wasm: &Module<'a>, gen_wasm: &mut Module<'b>) -> CodeGenResult where 'a : 'b {
+    codegen(ty, slices, CodeGenState::new_max, in_max_slice, gen_op, op_cost, funcs, wasm, gen_wasm)
 }
 
 fn in_max_slice(instr_idx: usize, slice: &Slice) -> bool {

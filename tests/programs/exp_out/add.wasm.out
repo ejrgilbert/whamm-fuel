@@ -3,7 +3,7 @@
 ================
 function #0 (0 instructions in slice):
     the function slice:
-        	! >>1
+        	! >>0
         0	  End
 
 function #1 (0 instructions in slice):
@@ -11,7 +11,7 @@ function #1 (0 instructions in slice):
         0	  Call { function_index: 0 }
         1	  Call { function_index: 0 }
         2	  Call { function_index: 0 }
-        	! >>4
+        	! >>3
         3	  End
 
 ===========================

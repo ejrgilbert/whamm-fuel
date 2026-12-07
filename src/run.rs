@@ -33,11 +33,11 @@ pub fn do_analysis<W: WriteColor>(mut out: W, wasm_bytes: &[u8], cfg: &FuelConfi
 
     // MAX: generate code for the slices (leave placeholders for the cost calculation)
     let mut gen_wasm_max = Module::default();
-    let CodeGenResult { cost_maps, func_map: func_map_max } = codegen_max(&cfg.comp_type, &mut slices, &func_taints, &wasm, &mut gen_wasm_max);
+    let CodeGenResult { cost_maps, func_map: func_map_max } = codegen_max(&cfg.comp_type, &mut slices, &func_taints, &cfg.op_cost, &wasm, &mut gen_wasm_max);
 
     // MIN: generate code for the slices (leave placeholders for the cost calculation)
     let mut gen_wasm_min = Module::default();
-    let CodeGenResult { func_map: func_map_min, .. } = codegen_min(&cfg.comp_type, &mut slices, &func_taints, &wasm, &mut gen_wasm_min);
+    let CodeGenResult { func_map: func_map_min, .. } = codegen_min(&cfg.comp_type, &mut slices, &func_taints, &cfg.op_cost, &wasm, &mut gen_wasm_min);
 
     // Flush state
     // cost maps are the same between max/min
@@ -48,8 +48,8 @@ pub fn do_analysis<W: WriteColor>(mut out: W, wasm_bytes: &[u8], cfg: &FuelConfi
     flush_fid_mapping(&mut out, "min", &func_map_min)?;
 
     // Write the generated wasm to the output file
-    write_bytes(&mut out, &gen_wasm_max.encode(), &cfg.max)?;
-    write_bytes(&mut out, &gen_wasm_min.encode(), &cfg.min)?;
+    write_bytes(&mut out, &gen_wasm_max.encode()?, &cfg.max)?;
+    write_bytes(&mut out, &gen_wasm_min.encode()?, &cfg.min)?;
     Ok(())
 }
 
@@ -132,7 +132,7 @@ fn print_call_params_for_state_req<W: WriteColor>(mut out: W, tabs: i32, name: &
     Ok(())
 }
 
-fn flush_slices<W: WriteColor>(mut out: W, num_globals: usize, slices: &Vec<SliceResult>, funcs: &Vec<FuncState>, cost_maps: &Vec<HashMap<usize, u64>>, wasm: &Module) -> io::Result<()> {
+fn flush_slices<W: WriteColor>(mut out: W, num_globals: usize, slices: &Vec<SliceResult>, funcs: &Vec<FuncState>, cost_maps: &Vec<HashMap<usize, i64>>, wasm: &Module) -> io::Result<()> {
     writeln!(out, "\n================")?;
     writeln!(out, "==== SLICES ====")?;
     writeln!(out, "================")?;
@@ -143,7 +143,8 @@ fn flush_slices<W: WriteColor>(mut out: W, num_globals: usize, slices: &Vec<Slic
             let slice = &result.slices[*instr_index];
 
             writeln!(out, "function #{} ({} instructions in slice):", result.fid, slice.max_slice.len())?;
-            let body = &wasm.functions.unwrap_local(FunctionID(func.fid)).body.instructions;
+            let body = &wasm.functions.unwrap_local(FunctionID(func.fid)).expect(&format!("No local function with ID: {}", func.fid))
+                .body.instructions;
             let mut tabs = 0;
             print_state_taint(&mut out, &slice.params, result.total_params, "params", &mut tabs)?;
             print_state_taint(&mut out, &slice.globals, num_globals, "global", &mut tabs)?;
