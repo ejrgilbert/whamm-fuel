@@ -1,16 +1,16 @@
+use std::io::IsTerminal;
+use clap::Parser;
+use termcolor::{ColorChoice, StandardStream};
+use crate::config::FuelConfig;
+use crate::run::do_analysis;
+
+mod config;
 mod run;
 mod utils;
 mod analyze;
 mod slice;
 mod reduce;
 mod codegen;
-
-use anyhow::bail;
-use termcolor::{ColorChoice, StandardStream};
-use crate::run::do_analysis;
-
-const OUTPUT_MAX: &str = "output-max.wasm";
-const OUTPUT_MIN: &str = "output-min.wasm";
 
 /// Conservative static taint-slicing for WebAssembly.
 ///
@@ -31,13 +31,12 @@ const OUTPUT_MIN: &str = "output-min.wasm";
 /// - The amount of initial fuel allotted to computation (configured with INIT_FUEL)
 /// - The fuel cost per opcode (see codegen::op_cost function)
 fn main() -> anyhow::Result<()> {
-    let args: Vec<String> = std::env::args().collect();
-    if args.len() != 2 {
-        bail!("Usage: whamm_fuel <file.wasm>");
-    }
-    let data = std::fs::read(&args[1])?;
+    let cli = FuelConfig::parse();
+    let data = std::fs::read(&cli.app)?;
 
-    let stdout = StandardStream::stdout(ColorChoice::Always);
-    do_analysis(stdout, &data, OUTPUT_MAX, OUTPUT_MIN)?;
+    // Only color when stdout is a real terminal
+    let color = if std::io::stdout().is_terminal() { ColorChoice::Auto } else { ColorChoice::Never };
+    let stdout = StandardStream::stdout(color);
+    do_analysis(stdout, &data, &cli)?;
     Ok(())
 }

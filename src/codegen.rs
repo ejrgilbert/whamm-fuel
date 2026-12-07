@@ -8,7 +8,7 @@ use wirm::ir::types::BlockType;
 use wirm::module_builder::AddLocal;
 use wirm::wasmparser::Operator;
 use crate::analyze::FuncState;
-use crate::run::CompType;
+use crate::config::CompType;
 use crate::slice::{Slice, SliceResult};
 use crate::utils::is_branching_op;
 
@@ -81,8 +81,10 @@ fn gen_func<'a, 'b>(true_start_idx: usize, spec_name: &str, cost_map: &mut HashM
         let mut true_instr_idx = true_start_idx + i;
         if true_instr_idx != slice.start_instr_idx {
             if let Some(subslice) = func_slices.slices.get(&true_instr_idx) {
-                // if there's a subslice here, skip over its instructions
-                i = subslice.end_instr_idx + 1;
+                // if there's a subslice here, skip over its instructions.
+                // `end_instr_idx` is a global body index; `i` is local to this
+                // subsection, so convert back by subtracting `true_start_idx`.
+                i = subslice.end_instr_idx + 1 - true_start_idx;
                 true_instr_idx = true_start_idx + i;
             }
         }
@@ -207,6 +209,7 @@ impl From<CodeGenState> for GeneratedFunc {
         req_state.insert(StateType::Param, value.for_params);
         req_state.insert(StateType::Global, value.for_globals);
         req_state.insert(StateType::Load, value.for_loads);
+        req_state.insert(StateType::Memory, value.for_mem);
         req_state.insert(StateType::Call, value.for_calls);
         req_state.insert(StateType::CallIndirect, value.for_call_indirects);
         req_state.insert(StateType::Taken, value.for_taken);
@@ -230,6 +233,7 @@ pub(crate) struct CodeGenState {
     pub(crate) for_params: HashMap<usize, ReqState>,
     pub(crate) for_globals: HashMap<usize, ReqState>,
     pub(crate) for_loads: HashMap<usize, ReqState>,
+    pub(crate) for_mem: HashMap<usize, ReqState>,
     pub(crate) for_calls: HashMap<usize, ReqState>,
     pub(crate) for_call_indirects: HashMap<usize, ReqState>,
 
@@ -253,14 +257,20 @@ impl CodeGenState {
             .map(|((_, index), value)| (*index, value.clone()))
             .collect(), &mut used_params);
         let for_loads = process_needed_state(&slice.loads, &mut used_params);
+        let for_mem = process_needed_state(&slice.mem, &mut used_params);
         let for_calls = process_needed_call(&slice.calls, &mut used_params);
         let for_call_indirects = process_needed_call(&slice.call_indirects, &mut used_params);
 
         fn process_needed_call(needed_state: &HashMap<(usize, usize), DataType>, used_params: &mut Vec<DataType>) -> HashMap<usize, ReqState> {
             let mut res = HashMap::default();
-            for ((opidx, arg), dt) in needed_state.iter() {
-                res.insert(*opidx, ReqState {
-                    req_state: vec![ StackVal::Res { num: *arg, gen_param_id: used_params.len() as u32 }]
+            // Sort keys so param assignment is deterministic (mirrors `process_needed_state`).
+            let mut sorted: Vec<&(usize, usize)> = needed_state.keys().collect();
+            sorted.sort();
+            for key in sorted.iter() {
+                let (opidx, arg) = **key;
+                let dt = needed_state.get(*key).unwrap();
+                res.insert(opidx, ReqState {
+                    req_state: vec![ StackVal::Res { num: arg, gen_param_id: used_params.len() as u32 }]
                 });
                 used_params.push(*dt);
             }
@@ -271,6 +281,7 @@ impl CodeGenState {
             for_params,
             for_globals,
             for_loads,
+            for_mem,
             for_calls,
             for_call_indirects,
             ..Self::default()
@@ -298,6 +309,7 @@ pub enum StateType {
     Param,
     Global,
     Load,
+    Memory,
     Call,
     CallIndirect,
     Taken

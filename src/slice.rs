@@ -48,6 +48,9 @@ pub struct Slice {
     /// load instruction indices that influence control
     /// remembers the value's type as well.
     pub(crate) loads: HashMap<usize, DataType>,
+    /// memory.size/memory.grow instruction indices that influence control
+    /// with their results, which is always an i32.
+    pub(crate) mem: HashMap<usize, DataType>,
     /// call instruction indices that influence control
     /// AND the actually-used result of that call
     /// remembers the value's type as well.
@@ -87,6 +90,7 @@ fn slice(result: &mut SliceResult, fid: u32, spec_name: String, true_start: usiz
     let mut included_params: HashMap<(u32, usize), DataType> = HashMap::new();
     let mut included_globals: HashMap<(u32, usize), DataType> = HashMap::new();
     let mut included_loads: HashMap<usize, DataType> = HashMap::new();
+    let mut included_mem: HashMap<usize, DataType> = HashMap::new();
     let mut included_calls: HashMap<(usize, usize), DataType> = HashMap::new(); // the call_idx AND the result_idx used
     let mut included_call_indirects: HashMap<(usize, usize), DataType> = HashMap::new();
 
@@ -98,7 +102,7 @@ fn slice(result: &mut SliceResult, fid: u32, spec_name: String, true_start: usiz
         if is_loop(true_instr_idx, op_at(true_instr_idx)).is_some() {
             let lf = wasm.functions.unwrap_local(FunctionID(fid));
             let body = lf.body.instructions.get_ops();
-            let end = find_subsection_end(&body[i+1..]); // exclusive end index within body[i+1..]
+            let end = find_subsection_end(&body[true_instr_idx+1..]); // exclusive end index within body[true_instr_idx+1..]
             let sub_sec = &instrs_info[i+1..i+1+end];
 
             // Recurse on the subsection
@@ -126,8 +130,15 @@ fn slice(result: &mut SliceResult, fid: u32, spec_name: String, true_start: usiz
                 if !included_instrs.insert(instr_idx) {
                     continue;
                 }
-                // push its inputs to the worklist
-                for inp in instrs_info.get(instr_idx).map(|i| i.inputs.clone()).unwrap_or_default() {
+                // `instr_idx` is a global (function-relative) index, but `instrs_info`
+                // is this subsection (local-indexed from `true_start`). Convert before
+                // the lookup. A dependency produced before the subsection (e.g. outside
+                // a loop body) yields `None` and stops the trace here.
+                let inputs = instr_idx.checked_sub(true_start)
+                    .and_then(|local_idx| instrs_info.get(local_idx))
+                    .map(|i| i.inputs.clone())
+                    .unwrap_or_default();
+                for inp in inputs {
                     worklist.push_back(inp);
                 }
             }
@@ -157,6 +168,15 @@ fn slice(result: &mut SliceResult, fid: u32, spec_name: String, true_start: usiz
                 }
 
                 // also include the load instruction index in the instr set
+                included_instrs.insert(instr_idx);
+            }
+
+            Origin::Mem {instr_idx} => {
+                // memory.size/memory.grow both produce a single i32 result.
+                if included_mem.insert(instr_idx, DataType::I32).is_some() {
+                    continue;
+                }
+                // also include the memory op instruction index in the instr set
                 included_instrs.insert(instr_idx);
             }
 
@@ -230,6 +250,7 @@ fn slice(result: &mut SliceResult, fid: u32, spec_name: String, true_start: usiz
             params: included_params,
             globals: included_globals,
             loads: included_loads,
+            mem: included_mem,
             calls: included_calls,
             call_indirects: included_call_indirects,
             ..Default::default()

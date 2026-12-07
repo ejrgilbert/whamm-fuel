@@ -6,8 +6,9 @@ use termcolor::{ColorSpec, WriteColor};
 use wasi_common::sync::{add_to_linker, WasiCtxBuilder};
 use wasi_common::WasiCtx;
 use wasmtime::{Engine, ExternType, FuncType, Instance, Linker, Module, Store, Val, ValType, V128};
-use whamm_fuel::run::{do_analysis, CompType};
-use whamm_fuel::run::CompType::{Approx, Exact};
+use whamm_fuel::config::{CompType, FuelConfig};
+use whamm_fuel::run::do_analysis;
+use whamm_fuel::config::CompType::{Approx, Exact};
 
 const BASE_IN: &str = "tests/programs/";
 const BASE_OUT: &str = "output/tests/";
@@ -28,19 +29,19 @@ impl Display for SliceType {
 }
 
 #[derive(Default)]
-pub(crate) struct Test {
+pub struct Test {
     name: &'static str,
     expected: HashMap<FID, TestCase>
 }
 impl Test {
-    pub(crate) fn new(name: &'static str
+    pub fn new(name: &'static str
     ) -> Self {
         Self {
             name,
             ..Default::default()
         }
     }
-    pub(crate) fn add_base_case(&mut self, fid: FID, base_max: Exp, base_min: Exp) {
+    pub fn add_base_case(&mut self, fid: FID, base_max: Exp, base_min: Exp) {
         self.expected.insert(fid, TestCase::new(Expected::new(
             base_max,
             HashMap::default()
@@ -49,8 +50,8 @@ impl Test {
             HashMap::default()
         )));
     }
-    pub(crate) fn add_case_with_loops(&mut self, fid: FID, base_max: Exp, loops_max: Vec<(LoopIdx, Exp)>,
-                                      base_min: Exp, loops_min: Vec<(LoopIdx, Exp)>) {
+    pub fn add_case_with_loops(&mut self, fid: FID, base_max: Exp, loops_max: Vec<(LoopIdx, Exp)>,
+                               base_min: Exp, loops_min: Vec<(LoopIdx, Exp)>) {
         self.expected.insert(fid, TestCase::new(Expected::new(
             base_max,
             loops_max.into_iter().collect()
@@ -120,10 +121,16 @@ fn run_test_internal(test: &Test) -> anyhow::Result<()> {
     let out_max_path = format!("{BASE_OUT}{}-max.wasm", test.name);
     let out_min_path = format!("{BASE_OUT}{}-min.wasm", test.name);
     let exp_path = format!("{BASE_EXP}/{}.wasm.out", test.name);
-    let bytes = fs::read(in_path)?;
+    let bytes = fs::read(in_path.clone())?;
 
     let mut buf = TestBuffer { buf: Vec::new() };
-    do_analysis(&mut buf, &bytes, &out_max_path, &out_min_path)?;
+    do_analysis(&mut buf, &bytes, &FuelConfig {
+        app: in_path.parse()?,
+        fuel: 1000,
+        max: out_max_path.parse()?,
+        min: out_min_path.parse()?,
+        comp_type: Exact
+    })?;
 
     // 0. Check the expected output information.
     println!("[test] Is output as expected?");
@@ -156,7 +163,7 @@ fn run_wasm(slice_ty: SliceType, test: &Test, engine: &Engine, wasm: Module) -> 
             let name = export.name();
             if let Some((ty, fid, loop_idx)) = get_func_metadata(name) {
                 let test_case = test.expected.get(&fid).unwrap();
-                let Exp { exact_on_true: base_true, exact_on_false: base_false, .. } = if let Some(loop_idx) = loop_idx {
+                let exp = if let Some(loop_idx) = loop_idx {
                     checked_loops_per_func.entry(fid).and_modify(|loops| {
                         *loops += 1;
                     }).or_insert(1);
@@ -164,15 +171,21 @@ fn run_wasm(slice_ty: SliceType, test: &Test, engine: &Engine, wasm: Module) -> 
                         SliceType::Max => &test_case.for_max.loops[&loop_idx],
                         SliceType::Min => &test_case.for_min.loops[&loop_idx]
                     }
-
                 } else {
                     match slice_ty {
                         SliceType::Max => &test_case.for_max.base,
                         SliceType::Min => &test_case.for_min.base
                     }
                 };
-                test_run(name, &format!("{slice_ty}-on_true"), *base_true, gen_true, &func_ty, &engine, &wasm)?;
-                test_run(name, &format!("{slice_ty}-on_false"), *base_false, gen_false, &func_ty, &engine, &wasm)?;
+                let (base_true, base_false) = match ty {
+                    Exact => (exp.exact_on_true, exp.exact_on_false),
+                    Approx => todo!(
+                        "approx fuel computation is not yet implemented, wired with: ({},{})",
+                        exp.approx_on_true, exp.approx_on_false
+                    ),
+                };
+                test_run(name, &format!("{slice_ty}-on_true"), base_true, gen_true, &func_ty, &engine, &wasm)?;
+                test_run(name, &format!("{slice_ty}-on_false"), base_false, gen_false, &func_ty, &engine, &wasm)?;
             }
         }
     }
@@ -181,7 +194,7 @@ fn run_wasm(slice_ty: SliceType, test: &Test, engine: &Engine, wasm: Module) -> 
     for (fid, case) in test.expected.iter() {
         let exp_count_max = case.for_max.loops.len();
         let exp_count_min = case.for_min.loops.len();
-        assert_eq!(exp_count_max, exp_count_max);
+        assert_eq!(exp_count_max, exp_count_min);
         if exp_count_max > 0 {
             assert_eq!(exp_count_max, *checked_loops_per_func.get(&fid).unwrap());
         }
@@ -196,13 +209,13 @@ fn test_run(func_name: &str, case_name: &str, exp_fuel: i64, gen_val: fn(ValType
 
     let mut args = Vec::new();
     let mut results = vec![Val::I64(0)];
-    // Optionally, get the function from the instance
-    if let Some(func) = instance.get_func(&mut store, func_name) {
-        for dt in func_ty.params() {
-            args.push(gen_val(dt));
-        }
-        func.call(&mut store, &mut args, &mut results)?;
+
+    let func = instance.get_func(&mut store, func_name)
+        .ok_or_else(|| anyhow::anyhow!("expected exported function `{func_name}` was not found in the module"))?;
+    for dt in func_ty.params() {
+        args.push(gen_val(dt));
     }
+    func.call(&mut store, &mut args, &mut results)?;
 
     // to check the fuel amount:
     let Some(Val::I64(actual_fuel)) = results.get(0) else {

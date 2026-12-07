@@ -26,6 +26,10 @@ pub enum Origin {
     Load {
         instr_idx: usize
     },
+    /// Memory op (memory.size/memory.grow)
+    Mem {
+        instr_idx: usize
+    },
     /// Direct call at instruction index
     Call {
         result_idx: usize,
@@ -96,9 +100,16 @@ impl FuncTaint {
         };
         let total_locals = total_params.len() + lf.body.num_locals as usize;
 
+        // Seed params with `Origin::Param` so a `local.get` counts as reading a
+        // parameter only while the local still holds it (not once overwritten).
+        let mut local_origin = vec![Origin::default(); total_locals];
+        for (lid, slot) in local_origin.iter_mut().take(total_params.len()).enumerate() {
+            *slot = Origin::Param { instr_idx: 0, lid: lid as u32 };
+        }
+
         Self {
             fid: *fid,
-            local_origin: vec![Origin::default(); total_locals],
+            local_origin,
             total_params: total_params.len(),
             total_results: total_results.len(),
             ..Default::default()
@@ -106,10 +117,9 @@ impl FuncTaint {
     }
 
     fn get_local_origin(&mut self, i: u32, instr_idx: usize) -> Origin {
-        if i < self.total_params as u32 {
-            Origin::Param {instr_idx, lid: i}
-        } else {
-            self.local_origin[i as usize].clone()
+        match &self.local_origin[i as usize] {
+            Origin::Param { lid, .. } => Origin::Param { instr_idx, lid: *lid },
+            other => other.clone(),
         }
     }
 
@@ -213,6 +223,7 @@ pub fn analyze(wasm: &mut Module) -> Vec<FuncState> {
 
             Operator::GlobalSet { .. } => {
                 let val = state.stack.pop().unwrap();
+                // TODO: Why doesn't this set Global origin?
                 state.instrs.push(InstrInfo {
                     kind: OpKind::Other,
                     inputs: vec![val]
@@ -241,6 +252,20 @@ pub fn analyze(wasm: &mut Module) -> Vec<FuncState> {
                 state.instrs.push(InstrInfo {
                     kind: OpKind::Other,
                     inputs: vec![addr_origin]
+                });
+            }
+
+            // ---------------- Memory ----------------
+            Operator::MemorySize { .. } | Operator::MemoryGrow { .. } => {
+                let (pops, _pushes) = stack_effects(op, mi.module);
+                let mut inputs = Vec::new();
+                for _ in 0..pops {
+                    inputs.insert(0, state.stack.pop().unwrap());
+                }
+                state.stack.push(Origin::Mem { instr_idx });
+                state.instrs.push(InstrInfo {
+                    kind: OpKind::Other,
+                    inputs
                 });
             }
 

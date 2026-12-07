@@ -5,7 +5,7 @@ use wirm::opcode::Inject;
 use wirm::wasmparser::Operator;
 use crate::analyze::FuncState;
 use crate::codegen::{codegen, handle_reqs, CodeGenResult, CodeGenState};
-use crate::run::CompType;
+use crate::config::CompType;
 use crate::slice::{Slice, SliceResult};
 
 pub fn codegen_min<'a, 'b>(ty: &CompType, slices: &mut [SliceResult], funcs: &[FuncState], wasm: &Module<'a>, gen_wasm: &mut Module<'b>) -> CodeGenResult where 'a : 'b {

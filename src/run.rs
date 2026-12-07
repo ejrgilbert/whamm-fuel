@@ -1,11 +1,10 @@
 use std::collections::HashMap;
-use std::fmt::{Debug, Display, Formatter};
+use std::fmt::Debug;
 use std::hash::Hash;
 use std::io;
 use std::iter::zip;
 use std::path::PathBuf;
 use std::io::Write;
-use std::str::FromStr;
 use termcolor::{Color, ColorSpec, WriteColor};
 use wirm::ir::id::FunctionID;
 use wirm::{DataType, Module};
@@ -13,41 +12,15 @@ use crate::analyze::{analyze, FuncState};
 use crate::codegen::{CodeGenResult, GeneratedFunc, ReqState, StateType};
 use crate::codegen::max::codegen_max;
 use crate::codegen::min::codegen_min;
+use crate::config::FuelConfig;
 use crate::reduce::reduce_slice;
 use crate::slice::{save_structure, slice_program, SliceResult};
-use crate::utils::{FUEL_COMPUTATION, SPACE_PER_TAB};
 
-pub enum CompType {
-    Exact,
-    Approx
-}
-impl Display for CompType {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}",
-            match self {
-                CompType::Exact => "exact",
-                CompType::Approx => "approx"
-            }
-        )
-    }
-}
-impl FromStr for CompType {
-    type Err = String;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "exact" => Ok(CompType::Exact),
-            "approx" => Ok(CompType::Approx),
-            _ => Err(format!("Unknown comp type: {}", s))
-        }
-    }
-}
+pub(crate) const SPACE_PER_TAB: usize = 4;
 
 /// Compute backward slice of values that feed control-flow ops inside a function body.
 /// - `num_params`: number of parameters (so we can mark `local.get` of param indices as Param).
-pub fn do_analysis<W: WriteColor>(mut out: W, wasm_bytes: &[u8], out_max_path: &str, out_min_path: &str) -> anyhow::Result<()> {
+pub fn do_analysis<W: WriteColor>(mut out: W, wasm_bytes: &[u8], cfg: &FuelConfig) -> anyhow::Result<()> {
     // Read app Wasm into Wirm module
     let mut wasm = Module::parse(wasm_bytes, false, true).unwrap();
 
@@ -60,11 +33,11 @@ pub fn do_analysis<W: WriteColor>(mut out: W, wasm_bytes: &[u8], out_max_path: &
 
     // MAX: generate code for the slices (leave placeholders for the cost calculation)
     let mut gen_wasm_max = Module::default();
-    let CodeGenResult { cost_maps, func_map: func_map_max } = codegen_max(&FUEL_COMPUTATION, &mut slices, &func_taints, &wasm, &mut gen_wasm_max);
+    let CodeGenResult { cost_maps, func_map: func_map_max } = codegen_max(&cfg.comp_type, &mut slices, &func_taints, &wasm, &mut gen_wasm_max);
 
     // MIN: generate code for the slices (leave placeholders for the cost calculation)
     let mut gen_wasm_min = Module::default();
-    let CodeGenResult { func_map: func_map_min, .. } = codegen_min(&FUEL_COMPUTATION, &mut slices, &func_taints, &wasm, &mut gen_wasm_min);
+    let CodeGenResult { func_map: func_map_min, .. } = codegen_min(&cfg.comp_type, &mut slices, &func_taints, &wasm, &mut gen_wasm_min);
 
     // Flush state
     // cost maps are the same between max/min
@@ -75,32 +48,25 @@ pub fn do_analysis<W: WriteColor>(mut out: W, wasm_bytes: &[u8], out_max_path: &
     flush_fid_mapping(&mut out, "min", &func_map_min)?;
 
     // Write the generated wasm to the output file
-    write_bytes(&mut out, &gen_wasm_max.encode(), out_max_path)?;
-    write_bytes(&mut out, &gen_wasm_min.encode(), out_min_path)?;
+    write_bytes(&mut out, &gen_wasm_max.encode(), &cfg.max)?;
+    write_bytes(&mut out, &gen_wasm_min.encode(), &cfg.min)?;
     Ok(())
 }
 
-fn write_bytes<W: Write>(mut out: W, bytes: &[u8], out_path: &str) -> anyhow::Result<()> {
+fn write_bytes<W: Write>(mut out: W, bytes: &[u8], out_path: &PathBuf) -> anyhow::Result<()> {
     writeln!(out, "\n====================")?;
     writeln!(out, "==== FLUSH WASM ====")?;
     writeln!(out, "====================")?;
 
-    try_path(&out_path.to_string());
     if let Err(e) = std::fs::write(out_path, bytes) {
         unreachable!(
             "Failed to dump instrumented wasm to {} from error: {}",
-            &out_path.to_string(), e
+            out_path.display(), e
         )
     } else {
-        writeln!(out, "Wrote generated Wasm to {}", out_path)?;
+        writeln!(out, "Wrote generated Wasm to {}", out_path.display())?;
     }
     Ok(())
-}
-
-pub(crate) fn try_path(path: &String) {
-    if !PathBuf::from(path).exists() {
-        std::fs::create_dir_all(PathBuf::from(path).parent().unwrap()).unwrap();
-    }
 }
 
 // ===========================
@@ -127,6 +93,7 @@ fn flush_fid_mapping<W: WriteColor>(mut out: W, sty: &str, fid_map: &HashMap<u32
             print_params_for_state_req(&mut out, tabs, "LOCAL.GET (for a param)", req_state.get(&StateType::Param).unwrap())?;
             print_params_for_state_req(&mut out, tabs, "GLOBAL.GET", req_state.get(&StateType::Global).unwrap())?;
             print_params_for_state_req(&mut out, tabs, "LOADS", req_state.get(&StateType::Load).unwrap())?;
+            print_params_for_state_req(&mut out, tabs, "MEMORY (size/grow)", req_state.get(&StateType::Memory).unwrap())?;
             print_call_params_for_state_req(&mut out, tabs, "CALLS", req_state.get(&StateType::Call).unwrap())?;
             print_call_params_for_state_req(&mut out, tabs, "CALL_INDIRECTS", req_state.get(&StateType::CallIndirect).unwrap())?;
             print_params_for_state_req(&mut out, tabs, "TAKEN (for a branch)", req_state.get(&StateType::Taken).unwrap())?;
@@ -155,12 +122,10 @@ fn print_call_params_for_state_req<W: WriteColor>(mut out: W, tabs: i32, name: &
     if !map.is_empty() {
         writeln!(out, )?;
         writeln!(out, "{}---- Requested {name}:", tab(tabs))?;
-        for (orig, reqs) in map.iter() {
-            // let mut reqs = String::new();
-            // for (i, r) in req_state.iter().enumerate() {
-            //     let comma = if i == 0 { "" } else { "," };
-            //     reqs.push_str(&format!("{comma}{r}"));
-            // }
+        let mut sorted: Vec<&usize> = map.keys().collect();
+        sorted.sort();
+        for orig in sorted.iter() {
+            let reqs = map.get(*orig).unwrap();
             writeln!(out, "{}{orig}: {reqs}", tab(tabs))?;
         }
     }
@@ -191,6 +156,7 @@ fn flush_slices<W: WriteColor>(mut out: W, num_globals: usize, slices: &Vec<Slic
                 .map(|((_, index), value)| (*index, value.clone()))
                 .collect(), "global.get", &mut tabs)?;
             print_instr_taint(&mut out, &slice.loads, "load", &mut tabs)?;
+            print_instr_taint(&mut out, &slice.mem, "memory", &mut tabs)?;
             print_call_taint(&mut out, &slice.calls, "calls", &mut tabs)?;
             print_call_taint(&mut out, &slice.call_indirects, "call_indirects", &mut tabs)?;
 

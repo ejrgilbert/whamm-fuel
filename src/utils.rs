@@ -2,12 +2,6 @@ use wirm::ir::id::{FunctionID, TypeID};
 use wirm::ir::module::module_types::Types;
 use wirm::Module;
 use wirm::wasmparser::{BlockType, Operator};
-use crate::run::CompType;
-
-pub(crate) const FUEL_COMPUTATION: CompType = CompType::Exact;
-pub(crate) const SPACE_PER_TAB: usize = 4;
-
-
 
 pub fn is_loop(instr_idx: usize, op: &Operator) -> Option<String> {
     if matches!(op, Operator::Loop {..}) {

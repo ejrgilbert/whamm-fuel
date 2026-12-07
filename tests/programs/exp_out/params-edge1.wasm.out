@@ -1,3 +1,4 @@
+
 ================
 ==== SLICES ====
 ================
@@ -9,16 +10,14 @@ function #0 (0 instructions in slice):
         2	  End
 
 function #1 (2 instructions in slice):
-    the params taint:
-     *0,
-    the local.get instrs influencing CF:
-     *4,
+    the calls instrs influencing CF:
+     *(@2, res0),
     the function slice:
         0	~ Block { blockty: Empty }
         1	  LocalGet { local_index: 0 }
-        2	  Call { function_index: 0 }
+        2	+ Call { function_index: 0 }
         3	  LocalSet { local_index: 0 }
-        4	+ LocalGet { local_index: 0 }
+        4	  LocalGet { local_index: 0 }
         	! >>6
         5	- BrIf { relative_depth: 0 }
         6	  Nop
@@ -41,8 +40,8 @@ function #2 (0 instructions in slice):
 ===========================
 0 -> 0:exact0
 1 -> 1:exact1
-    ---- Requested LOCAL.GET (for a param):
-    4 is @param0
+    ---- Requested CALLS:
+    2: res0@param0
 
 2 -> 2:exact2
 

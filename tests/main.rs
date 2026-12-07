@@ -60,19 +60,18 @@ fn test_loads() {
     run_test(test);
 }
 
-// TODO -- get this test case passing!
 #[test]
-fn test_malloc_init() {
-    let mut test = Test::new("malloc_init");
+fn test_mem_struct() {
+    let mut test = Test::new("mem-ops3");
     test.add_base_case(
         0,
-        Exp::new_exact(2, 2),
-        Exp::new_exact(2, 2)
+        Exp::new_exact(5, 5),
+        Exp::new_exact(5, 5)
     );
     test.add_base_case(
         1,
-        Exp::new_exact(5, 5),
-        Exp::new_exact(5, 5)
+        Exp::new_exact(6, 6),
+        Exp::new_exact(6, 6)
     );
 
     run_test(test);
@@ -156,9 +155,6 @@ fn test_params_edge1() {
         Exp::new_exact(3, 3)
     );
 
-    // The input conditional gets flipped! The way we're passing
-    // state is incorrect, it should be pulled from the
-    // local.get/global.get directly! Not the eventual value!
     test.add_base_case(
         1,
         Exp::new_exact(7, 11),

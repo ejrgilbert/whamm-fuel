@@ -5,7 +5,7 @@ use wirm::opcode::Inject;
 use wirm::wasmparser::Operator;
 use crate::analyze::FuncState;
 use crate::codegen::{codegen, handle_reqs, CodeGenResult, CodeGenState};
-use crate::run::CompType;
+use crate::config::CompType;
 use crate::slice::{Slice, SliceResult};
 
 pub fn codegen_max<'a, 'b>(ty: &CompType, slices: &mut [SliceResult], funcs: &[FuncState], wasm: &Module<'a>, gen_wasm: &mut Module<'b>) -> CodeGenResult where 'a : 'b {
@@ -21,6 +21,7 @@ fn gen_op<'a, 'b>(opidx: usize, op: &Operator<'a>, fuel: &LocalID, gen_state: &C
     if handle_reqs(gen_state.for_params.get(&opidx), func) {
     } else if handle_reqs(gen_state.for_globals.get(&opidx), func) {
     } else if handle_reqs(gen_state.for_loads.get(&opidx), func) {
+    } else if handle_reqs(gen_state.for_mem.get(&opidx), func) {
     } else if handle_reqs(gen_state.for_calls.get(&opidx), func) {
     } else if handle_reqs(gen_state.for_call_indirects.get(&opidx), func) {
     } else {
