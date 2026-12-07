@@ -5,7 +5,8 @@ use wirm::{DataType, Module};
 use wirm::ir::module::module_globals::{GlobalKind, ImportedGlobal, LocalGlobal};
 use wirm::wasmparser::Operator;
 use crate::analyze::{FuncState, InstrInfo, OpKind, Origin};
-use crate::utils::{find_subsection_end, is_branching_op, is_loop};
+use crate::cfg::{Cfg, LoopRegion};
+use crate::utils::is_branching_op;
 
 /// Result of the slice analysis.
 #[derive(Debug, Default)]
@@ -71,19 +72,36 @@ pub fn slice_program(func_taints: &[FuncState], wasm: &Module) -> Vec<SliceResul
         let Some(Types::FuncType { params , ..}) = wasm.types.get(lf.ty_id) else {
             panic!("Should have found a function type!");
         };
+        let body = lf.body.instructions.get_ops();
+        let cfg = Cfg::build(body);
+        let loops = &cfg.loops;
+
         let mut result = SliceResult::new(taint.fid, taint.total_params);
-        slice(&mut result, taint.fid, "".to_string(), 0, &taint.instrs, params, wasm);
+        // The whole function body is one region; each loop body is an additional
+        // region (generating its own function that models a single iteration).
+        slice_region(&mut result, taint.fid, String::new(), 0, body.len(), &taint.instrs, params, loops, wasm);
+        for l in loops {
+            // the loop body is `header + 1 .. end`
+            slice_region(&mut result, taint.fid, format!("_loop_at_{}", l.header), l.header + 1, l.end, &taint.instrs, params, loops, wasm);
+        }
         results.push(result);
     }
     results
 }
 
-fn slice(result: &mut SliceResult, fid: u32, spec_name: String, true_start: usize, instrs_info: &[InstrInfo], func_params: &[DataType], wasm: &Module) {
+/// Backward slice over the region `[start, end)` of a function body, excludes nested loops.
+fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: usize, end: usize,
+                instrs_info: &[InstrInfo], func_params: &[DataType], loops: &[LoopRegion], wasm: &Module) {
     let op_at = |instr_idx: usize| -> &Operator {
         let lf = wasm.functions.unwrap_local(FunctionID(fid));
         lf.body.instructions.get_ops().get(instr_idx).unwrap()
     };
-    // Start from control instructions' inputs
+    // An instruction belongs to this region if it's in `[start, end)` and not in a loop body.
+    let owned = |i: usize| {
+        i >= start && i < end
+            && !loops.iter().any(|l| l.header >= start && l.header < end && l.contains(i))
+    };
+
     let mut worklist: VecDeque<Origin> = VecDeque::new();
     let mut included_instrs: HashSet<usize> = HashSet::new();
     // TODO -- track this as included instruction results! Not as the value at the end of a function!
@@ -94,51 +112,31 @@ fn slice(result: &mut SliceResult, fid: u32, spec_name: String, true_start: usiz
     let mut included_calls: HashMap<(usize, usize), DataType> = HashMap::new(); // the call_idx AND the result_idx used
     let mut included_call_indirects: HashMap<(usize, usize), DataType> = HashMap::new();
 
-    let mut i = 0;
-    while i < instrs_info.len() {
-        let true_instr_idx = true_start + i;
-        let info = &instrs_info[i];
-
-        if is_loop(true_instr_idx, op_at(true_instr_idx)).is_some() {
-            let lf = wasm.functions.unwrap_local(FunctionID(fid));
-            let body = lf.body.instructions.get_ops();
-            let end = find_subsection_end(&body[true_instr_idx+1..]); // exclusive end index within body[true_instr_idx+1..]
-            let sub_sec = &instrs_info[i+1..i+1+end];
-
-            // Recurse on the subsection
-            let spec_name = format!("_loop_at_{true_instr_idx}");
-            slice(result, fid, spec_name, true_instr_idx + 1, sub_sec, func_params, wasm);
-
-            // Move i past the subsection so we don't reprocess it (skip special opcode and its END)
-            i += end + 1;
-        } else if let OpKind::Control = info.kind {
-            // any input to this control op is a starting point of the backward slice
-            for inp in &info.inputs {
+    // Seed the worklist from the control instructions owned by this region.
+    for i in start..end {
+        if !owned(i) {
+            continue;
+        }
+        if let OpKind::Control = instrs_info[i].kind {
+            for inp in &instrs_info[i].inputs {
                 worklist.push_back(inp.clone());
             }
-            // and include the control instruction itself
-            included_instrs.insert(true_instr_idx);
+            included_instrs.insert(i);
         }
-        i += 1;
     }
 
     // Trace origins backwards
     while let Some(origin) = worklist.pop_front() {
         match origin {
             Origin::Instr {instr_idx} => {
+                if !owned(instr_idx) {
+                    continue;
+                }
                 // if this instruction already included, skip
                 if !included_instrs.insert(instr_idx) {
                     continue;
                 }
-                // `instr_idx` is a global (function-relative) index, but `instrs_info`
-                // is this subsection (local-indexed from `true_start`). Convert before
-                // the lookup. A dependency produced before the subsection (e.g. outside
-                // a loop body) yields `None` and stops the trace here.
-                let inputs = instr_idx.checked_sub(true_start)
-                    .and_then(|local_idx| instrs_info.get(local_idx))
-                    .map(|i| i.inputs.clone())
-                    .unwrap_or_default();
-                for inp in inputs {
+                for inp in instrs_info[instr_idx].inputs.clone() {
                     worklist.push_back(inp);
                 }
             }
@@ -241,10 +239,10 @@ fn slice(result: &mut SliceResult, fid: u32, spec_name: String, true_start: usiz
     }
 
     result.add_slice(
-        true_start,
+        start,
         Slice {
-            start_instr_idx: true_start,
-            end_instr_idx: true_start + instrs_info.len(),
+            start_instr_idx: start,
+            end_instr_idx: end,
             spec_name,
             max_slice: included_instrs,
             params: included_params,
@@ -261,119 +259,93 @@ fn slice(result: &mut SliceResult, fid: u32, spec_name: String, true_start: usiz
 // ===================
 // ==== STRUCTURE ====
 // ===================
-#[derive(Default)]
-struct IdentifyStructure {
-    // Block metadata to help determine if we should keep around the structure
-    // IF block contains non-block instructions ==> YES
-    // When to set these values?
-    // ENTER block --> increment block_depth
-    // EXIT block --> decrement block_depth; if block_depth == 0? block_has_instrs = false
-    // KEEP op --> if block_depth > 0? block_has_instrs = true
-    nested_blocks: Vec<usize>, // indices of the blocks we have seen thus far
-    block_support_instrs: HashSet<usize>,
-    block_has_instrs: bool,
-    // whether we need to save the innermost block for the sake of the slice
-    // consider: local.get 0; if {..} else {..}
-    // This depends on param0, so we need to save `if` (included in the slice), `else` and `end` (not included in the slice)
-    save_block_for_slice: Vec<bool>
-}
-impl IdentifyStructure {
-    // ----- BLOCKS
-    fn in_block(&self) -> bool { !self.nested_blocks.is_empty() }
-    fn block_enter(&mut self, instr_idx: usize) {
-        self.nested_blocks.push(instr_idx);
-        self.save_block_for_slice.push(false);
-    }
-    fn block_exit(&mut self) -> (Option<usize>, Option<bool>) {
-        let block_idx = self.nested_blocks.pop();
-        let should_save = self.save_block_for_slice.pop();
-        if self.nested_blocks.is_empty() {
-            self.block_has_instrs = false;
-        }
-        (block_idx, should_save)
-    }
-    fn save_block_for_slice(&mut self) {
-        let to_save = self.save_block_for_slice.last_mut().unwrap_or_else(|| { unreachable!()});
-        *to_save = true;
-    }
-    fn add_block_support(&mut self, instr_idx: usize) {
-        self.block_support_instrs.insert(instr_idx);
-    }
-    fn use_block_support(&mut self) -> HashSet<usize> {
-        let ret = self.block_support_instrs.to_owned();
-        self.block_support_instrs.clear();
-        ret
-    }
-}
+// The generated fuel function is a structured walk over the original op stream
+// that keeps the sliced (branch-influencing) instructions. For that walk to be
+// valid Wasm and to attribute cost to the right path, it must also keep the
+// surrounding control *structure*. We derive exactly that structure from the CFG:
+//
+//   - every unconditional control transfer in the region (`br`/`br_table`/`return`;
+//     the conditional ones are already in `max_slice`) is kept, and
+//   - for every kept instruction, the enclosing `block`/`loop`/`if` constructs
+//     (and their matching `else`/`end`) are kept, so nesting and relative branch
+//     depths stay intact.
+//
+// A `block`/`loop`/`if` that encloses nothing we keep is dropped (its straight-line
+// cost folds into the linear accumulation in codegen).
 
 pub fn save_structure(slices: &mut [SliceResult], funcs: &[FuncState], wasm: &Module) {
     for (result, func) in slices.iter_mut().zip(funcs.iter()) {
-        for (_instr_idx, slice) in result.slices.iter_mut() {
-            let lf = wasm.functions.unwrap_local(FunctionID(func.fid));
-
-            let body = &lf.body.instructions;
-            let mut state = IdentifyStructure::default();     // one instance of state per function!
-
-            for (i, op) in body.get_ops().iter().enumerate() {
-                let in_slice = slice.max_slice.contains(&i);
-                let support_ops = visit_op(op, i, i == body.len() - 1, in_slice, &mut state);
-                let mut to_add: HashSet<usize> = HashSet::default();
-                for instr in support_ops {
-                    if !slice.max_slice.contains(&instr) {
-                        to_add.insert(instr);
-                    }
-                }
-                slice.instrs_support.extend(to_add);
-            }
+        let lf = wasm.functions.unwrap_local(FunctionID(func.fid));
+        let body = lf.body.instructions.get_ops();
+        let cfg = Cfg::build(body);
+        let enclosing = enclosing_constructs(body);
+        let loops = &cfg.loops;
+        for (_k, slice) in result.slices.iter_mut() {
+            slice.instrs_support = compute_support(slice, body, &cfg, &enclosing, loops);
         }
     }
 }
 
-/// Returns: (should_include, do_fuel_before)
-/// - support_opcode: whether this opcode should be included in the generated function.
-/// - do_fuel_before: whether we should compute the fuel implications at this location
-///   (before emitting this opcode).
-fn visit_op(op: &Operator, instr_idx: usize, at_func_end: bool, is_in_slice: bool, state: &mut IdentifyStructure) -> HashSet<usize> {
-    // Test whether we need to save extra support opcodes
-    let is_cf = is_branching_op(op) || matches!(op,
-        // control opcodes
-        Operator::Return
-    );
-    let is_block = matches!(op, Operator::If {..} | Operator::Block {..} | Operator::Loop {..});
-    let should_include = if is_block {
-        // This opcode creates block structure
-        state.block_enter(instr_idx);
-        if is_in_slice { state.save_block_for_slice(); }
-        HashSet::default()
-    } else if matches!(op, Operator::Else) {
-        state.add_block_support(instr_idx);
-        HashSet::default()
-    } else if matches!(op, Operator::End) {
-        state.add_block_support(instr_idx);
-        let block_has_instrs = state.block_has_instrs;
-        let (block_idx, should_save) = if !at_func_end { state.block_exit() } else { (None, None) };
-        if block_has_instrs || should_save.unwrap_or_default() {
-            let mut res = state.use_block_support();
-            if let Some(block_idx) = block_idx {
-                res.insert(block_idx);
-            }
-            // we want to also include all the support ops we've already collected
-            res
-        } else {
-            HashSet::default()
+/// For each instruction, the indices of the `block`/`loop`/`if` constructs that
+/// enclose it.
+fn enclosing_constructs(body: &[Operator]) -> Vec<Vec<usize>> {
+    let mut out = vec![Vec::new(); body.len()];
+    let mut stack: Vec<usize> = Vec::new();
+    for (i, op) in body.iter().enumerate() {
+        out[i] = stack.clone();
+        match op {
+            Operator::Block { .. } | Operator::Loop { .. } | Operator::If { .. } => stack.push(i),
+            Operator::End => { stack.pop(); }
+            _ => {}
         }
-    } else {
-        if is_in_slice && state.in_block() {
-            state.block_has_instrs = true;
-        }
-        if is_cf {
-            // this is some extra control flow that we'll want to
-            // include if we have an included slice in this block
-            state.add_block_support(instr_idx);
-        }
-        HashSet::default()
-    };
+    }
+    out
+}
 
-    // should only return true for support_opcode if we want to include it, and it's not already in the slice!
-    if !is_in_slice { should_include } else { HashSet::default() }
+/// Compute the structural support set for one slice (within its `[start, end)`
+/// region), given the CFG and precomputed enclosing constructs.
+fn compute_support(slice: &Slice, body: &[Operator], cfg: &Cfg, enclosing: &[Vec<usize>], loops: &[LoopRegion]) -> HashSet<usize> {
+    let start = slice.start_instr_idx;
+    let end = slice.end_instr_idx;
+    // An instruction owned by a loop nested within this slice (header inside the
+    // region) belongs to that loop's own generated function.
+    let in_nested_loop = |i: usize| {
+        loops.iter().any(|l| l.header >= start && l.header < end && l.contains(i))
+    };
+    let in_region = |i: usize| i >= start && i < end && !in_nested_loop(i);
+    let mut support: HashSet<usize> = HashSet::new();
+
+    // 1. Keep unconditional control transfers in the region (conditional branches
+    //    are already in `max_slice`).
+    for i in start..end {
+        if in_region(i)
+            && (is_branching_op(&body[i]) || matches!(body[i], Operator::Return))
+            && !slice.max_slice.contains(&i)
+        {
+            support.insert(i);
+        }
+    }
+
+    // 2. Keep the control structure enclosing everything we keep (sliced ops + the
+    //    transfers from step 1). `br` can only target an enclosing construct, so this
+    //    closure also covers every kept branch's target.
+    let keep_structure_for: Vec<usize> = slice.max_slice.iter().copied()
+        .chain(support.iter().copied())
+        .collect();
+    for x in keep_structure_for {
+        for &opener in &enclosing[x] {
+            if !in_region(opener) {
+                continue; // belongs to an outer region (e.g. the enclosing loop)
+            }
+            for cand in [Some(opener), cfg.matching_else[opener], cfg.matching_end[opener]] {
+                if let Some(idx) = cand {
+                    if in_region(idx) && !slice.max_slice.contains(&idx) {
+                        support.insert(idx);
+                    }
+                }
+            }
+        }
+    }
+
+    support
 }

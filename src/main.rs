@@ -8,6 +8,7 @@ mod config;
 mod run;
 mod utils;
 mod analyze;
+mod cfg;
 mod slice;
 mod reduce;
 mod codegen;

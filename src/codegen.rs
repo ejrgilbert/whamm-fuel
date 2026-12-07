@@ -48,20 +48,19 @@ fn gen_from_slices<'a, 'b>(orig_fid: u32, body: &[Operator<'a>], func_slices: &S
                            cost_map: &mut HashMap<usize, u64>, ty: &CompType, gen_wasm: &mut Module<'b>) -> Vec<GeneratedFunc> where 'a: 'b {
     let mut generated_funcs = vec![];
 
-    let mut i = 0;
-    while i < body.len() {
-        if let Some(slice) = func_slices.slices.get(&i) {
-            // I know I need to generate a function for this slice!
-            let subsec = &body[slice.start_instr_idx..slice.end_instr_idx];
-            gen_func(slice.start_instr_idx, &slice.spec_name, cost_map, orig_fid, subsec, slice, new_state, in_slice, gen_op, func_slices, ty, gen_wasm, &mut generated_funcs);
-        }
-        i += 1;
+    // One generated function per slice, in ascending start order so exports are
+    // deterministic (whole-function slice first, then each loop).
+    let mut starts: Vec<usize> = func_slices.slices.keys().copied().collect();
+    starts.sort();
+    for start in starts {
+        let slice = &func_slices.slices[&start];
+        gen_func(&slice.spec_name, cost_map, orig_fid, body, slice, new_state, in_slice, gen_op, func_slices, ty, gen_wasm, &mut generated_funcs);
     }
 
     generated_funcs
 }
 
-fn gen_func<'a, 'b>(true_start_idx: usize, spec_name: &str, cost_map: &mut HashMap<usize, u64>, orig_fid: u32, body: &[Operator<'a>], slice: &Slice,
+fn gen_func<'a, 'b>(spec_name: &str, cost_map: &mut HashMap<usize, u64>, orig_fid: u32, body: &[Operator<'a>], slice: &Slice,
                     new_state: fn(&Slice) -> (CodeGenState, Vec<DataType>),
                     in_slice: fn(usize, &Slice) -> bool,
                     gen_op: fn(usize, &Operator<'a>, &LocalID, &CodeGenState, &mut FunctionBuilder<'b>),
@@ -76,36 +75,37 @@ fn gen_func<'a, 'b>(true_start_idx: usize, spec_name: &str, cost_map: &mut HashM
     // new_func.block(BlockType::Type(fuel_ty));
     new_func.block(BlockType::Empty);
 
-    let mut i = 0;
-    while i < body.len() {
-        let mut true_instr_idx = true_start_idx + i;
-        if true_instr_idx != slice.start_instr_idx {
-            if let Some(subslice) = func_slices.slices.get(&true_instr_idx) {
-                // if there's a subslice here, skip over its instructions.
-                // `end_instr_idx` is a global body index; `i` is local to this
-                // subsection, so convert back by subtracting `true_start_idx`.
-                i = subslice.end_instr_idx + 1 - true_start_idx;
-                true_instr_idx = true_start_idx + i;
+    // Walk this slice's region `[start, end)` over the full body. A nested loop keeps its
+    // own generated function, so when we reach its body (keyed in `slices` by its start)
+    // we jump past it entirely.
+    let start = slice.start_instr_idx;
+    let end = slice.end_instr_idx;
+    let mut i = start;
+    while i < end {
+        if i != start {
+            if let Some(subslice) = func_slices.slices.get(&i) {
+                i = subslice.end_instr_idx + 1; // skip the nested loop body and its `End`
+                continue;
             }
         }
 
         let op = &body[i];
 
-        let in_slice = in_slice(true_instr_idx, slice);
-        let in_support = slice.instrs_support.contains(&true_instr_idx);
-        let do_fuel_before = calc_op_cost(in_slice | in_support, i == body.len() - 1, op, &mut state);
+        let in_slice = in_slice(i, slice);
+        let in_support = slice.instrs_support.contains(&i);
+        let do_fuel_before = calc_op_cost(in_slice | in_support, i == end - 1, op, &mut state);
 
         if do_fuel_before {
             // Generate the fuel decrement
             let cost = state.curr_cost;
             gen_fuel_comp(&fuel, ty, &mut state, &mut new_func);
             state.reset_cost();
-            cost_map.insert(true_instr_idx, cost);
+            cost_map.insert(i, cost);
         }
 
         if in_slice | in_support {
             // Generate opcode that needs to be placed here in the generated function
-            gen_op(true_instr_idx, op, &fuel, &state, &mut new_func);
+            gen_op(i, op, &fuel, &state, &mut new_func);
         }
         i += 1;
     }
