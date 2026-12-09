@@ -24,7 +24,7 @@ fn preamble(init_amt: i64, s: &mut String) {
     use slice;
 
     // Initialize the amount of fuel we have
-    @init {{
+    wasm:begin {{
         fuel.fill({init_amt});
     }}
     "#
