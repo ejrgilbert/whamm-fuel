@@ -263,7 +263,8 @@ fn gen_func<'a, 'b>(
     // - N is the original function's ID
     let fname = format!("{}{}{}", ty, orig_fid, spec_name);
     gen_wasm.exports.add_export_func(fname.clone(), *new_fid);
-    state.fid = *new_fid;
+    state.fid = orig_fid;
+    state.gen_fid = *new_fid;
     state.fname = fname.clone();
 
     generated_funcs.push(GeneratedFunc::from(state));

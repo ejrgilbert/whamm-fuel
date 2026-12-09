@@ -131,14 +131,14 @@ fn flush_fid_mapping<W: WriteColor>(
     sorted.sort();
     for fid in sorted.iter() {
         for GeneratedFunc {
-            fid: new_fid,
+            gen_fid,
             fname,
             profile,
             ..
         } in fid_map.get(*fid).unwrap().iter()
         {
             write!(out, "{fid} -> ")?;
-            print_fid(&mut out, &format!("{new_fid}:{fname}"));
+            print_fid(&mut out, &format!("{gen_fid}:{fname}"));
 
             // One section per capture category present (sorted, deduped).
             let categories: BTreeSet<&str> = profile.iter().map(|p| p.capture.category()).collect();

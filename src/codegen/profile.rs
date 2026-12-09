@@ -11,7 +11,10 @@ use wirm::DataType;
 /// A generated fuel slice function and the state needed to drive it.
 #[derive(Default)]
 pub struct GeneratedFunc {
+    // the FID of the original program we're targeting
     pub fid: u32,
+    // this slice's index within the generated slice module
+    pub gen_fid: u32,
     pub fname: String,
 
     /// The function's param list ordered by `slot`
@@ -22,6 +25,7 @@ impl From<CodeGenState> for GeneratedFunc {
     fn from(value: CodeGenState) -> Self {
         Self {
             fid: value.fid,
+            gen_fid: value.gen_fid,
             fname: value.fname,
             profile: value.profile,
             invoke: value.invoke,
@@ -91,7 +95,10 @@ pub(crate) enum Splice {
 
 #[derive(Default)]
 pub(crate) struct CodeGenState {
+    // the FID of the original program we're targeting
     pub(crate) fid: u32,
+    // this slice's index within the generated slice module
+    pub(crate) gen_fid: u32,
     pub(crate) fname: String,
 
     /// The ordered params of the slice
