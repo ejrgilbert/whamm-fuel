@@ -135,6 +135,7 @@ fn run_test_internal(test: &Test) -> anyhow::Result<()> {
     let out_min = format!("{}-min", test.name);
     let exp_path = format!("{BASE_EXP}/{}.wasm.out", test.name);
     let bytes = fs::read(in_path.clone())?;
+    check_dir(BASE_OUT)?;
 
     let mut buf = TestBuffer { buf: Vec::new() };
     do_analysis(
@@ -172,6 +173,11 @@ fn run_test_internal(test: &Test) -> anyhow::Result<()> {
     run_wasm(SliceType::Max, test, &engine, wasm_max)?;
     run_wasm(SliceType::Min, test, &engine, wasm_min)?;
 
+    Ok(())
+}
+
+fn check_dir(path: &str) -> std::io::Result<()> {
+    fs::create_dir_all(path)?;
     Ok(())
 }
 
