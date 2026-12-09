@@ -7,7 +7,7 @@ function #0 (0 instructions in slice):
         1	  I32Const { value: 4 }
         2	  LocalGet { local_index: 0 }
         3	  MemoryCopy { dst_mem: 0, src_mem: 0 }
-        	! >>4
+        	! >>5
         4	  End
 
 function #1 (0 instructions in slice):
@@ -16,7 +16,7 @@ function #1 (0 instructions in slice):
         1	  I32Const { value: 0 }
         2	  LocalGet { local_index: 0 }
         3	  MemoryFill { mem: 0 }
-        	! >>4
+        	! >>5
         4	  End
 
 function #2 (0 instructions in slice):
@@ -25,7 +25,7 @@ function #2 (0 instructions in slice):
         1	  I32Const { value: 0 }
         2	  LocalGet { local_index: 0 }
         3	  MemoryInit { data_index: 0, mem: 0 }
-        	! >>4
+        	! >>5
         4	  End
 
 function #3 (0 instructions in slice):
@@ -36,7 +36,7 @@ function #3 (0 instructions in slice):
         3	  Call { function_index: 1 }
         4	  I32Const { value: 4 }
         5	  Call { function_index: 2 }
-        	! >>6
+        	! >>7
         6	  End
 
 ===========================

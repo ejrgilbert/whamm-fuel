@@ -5,7 +5,7 @@ function #0 (0 instructions in slice):
     the function slice:
         0	  LocalGet { local_index: 0 }
         1	  I32Eqz
-        	! >>2
+        	! >>3
         2	  End
 
 function #1 (2 instructions in slice):
@@ -17,7 +17,7 @@ function #1 (2 instructions in slice):
         2	+ Call { function_index: 0 }
         3	  LocalSet { local_index: 0 }
         4	  LocalGet { local_index: 0 }
-        	! >>5
+        	! >>6
         5	- BrIf { relative_depth: 0 }
         6	  Nop
         7	  Nop
@@ -31,7 +31,7 @@ function #2 (0 instructions in slice):
     the function slice:
         0	  I32Const { value: 1 }
         1	  Call { function_index: 1 }
-        	! >>2
+        	! >>3
         2	  End
 
 ===========================
@@ -50,7 +50,7 @@ function #2 (0 instructions in slice):
 0 -> 0:exact0
 1 -> 1:exact1
     ---- Requested taken captures:
-    instr 5: taken as i32 -> @param0
+    instr 5: taken -> @param0
 
 2 -> 2:exact2
 

@@ -12,7 +12,7 @@ function #0 (6 instructions in slice):
         2	+ LocalGet { local_index: 0 }
         3	+ I64Const { value: 1 }
         4	+ I64Eq
-        	! >>4
+        	! >>5
         5	- BrIf { relative_depth: 1 }
         	! >>1
         6	~ Br { relative_depth: 0 }
@@ -41,7 +41,7 @@ function #1 (11 instructions in slice):
         3	+ LocalGet { local_index: 0 }
         4	+ I32Const { value: 0 }
         5	+ I32Eq
-        	! >>4
+        	! >>5
         6	- BrIf { relative_depth: 0 }
         7	+ LocalGet { local_index: 0 }
         8	+ I32Const { value: 2 }
@@ -78,7 +78,7 @@ function #2 (4 instructions in slice):
         1	~ Block { blockty: Empty }
         2	~ Block { blockty: Empty }
         3	+ LocalGet { local_index: 0 }
-        	! >>2
+        	! >>3
         4	- BrTable { targets: BrTable { count: 3, default: 2, targets: [0, 1, 2] } }
         	! >>0
         5	~ End
@@ -105,7 +105,7 @@ function #3 (6 instructions in slice):
         0	+ LocalGet { local_index: 0 }
         1	+ I32Const { value: 1 }
         2	+ I32Eq
-        	! >>4
+        	! >>5
         3	- If { blockty: Empty }
         4	  I32Const { value: 1 }
         	! >>1
@@ -128,7 +128,7 @@ function #4 (0 instructions in slice):
         2	  LocalGet { local_index: 0 }
         3	  I32Eqz
         4	  Select
-        	! >>5
+        	! >>6
         5	  End
 
 function #5 (0 instructions in slice):
@@ -173,13 +173,13 @@ function #5 (0 instructions in slice):
         37	  Call { function_index: 4 }
         38	  Drop
         39	  End
-        	! >>33
+        	! >>34
         40	  End
 
 function #6 (0 instructions in slice):
     the function slice:
         0	  Call { function_index: 5 }
-        	! >>1
+        	! >>2
         1	  End
 
 ===========================
@@ -211,20 +211,20 @@ function #6 (0 instructions in slice):
 ===========================
 0 -> 0:exact0
     ---- Requested taken captures:
-    instr 5: taken as i32 -> @param0
+    instr 5: taken -> @param0
 
 1 -> 1:exact1
     ---- Requested taken captures:
-    instr 6: taken as i32 -> @param0
-    instr 10: taken as i32 -> @param1
+    instr 6: taken -> @param0
+    instr 10: taken -> @param1
 
 2 -> 2:exact2
     ---- Requested target captures:
-    instr 4: target as i32 -> @param0
+    instr 4: target -> @param0
 
 3 -> 3:exact3
     ---- Requested taken captures:
-    instr 3: taken as i32 -> @param0
+    instr 3: taken -> @param0
 
 4 -> 4:exact4
 5 -> 5:exact5

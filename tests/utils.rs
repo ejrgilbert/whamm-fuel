@@ -148,6 +148,7 @@ fn run_test_internal(test: &Test) -> anyhow::Result<()> {
             max: out_max.clone(),
             min: out_min.clone(),
             comp_type: Exact,
+            func_activation_cost: 1,
             op_cost: OperatorCost::default(),
         },
     )?;

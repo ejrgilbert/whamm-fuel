@@ -14,7 +14,7 @@ function #0 (0 instructions in slice):
         	! >>6
         8	  BrIf { relative_depth: 0 }
         9	  End
-        	! >>2
+        	! >>3
         10	  End
 
 function #0 (2 instructions in slice):
@@ -34,7 +34,7 @@ function #0 (2 instructions in slice):
         	! >>6
         8	- BrIf { relative_depth: 0 }
         9	  End
-        	! >>2
+        	! >>3
         10	  End
 
 ===========================
@@ -52,7 +52,7 @@ function #0 (2 instructions in slice):
 0 -> 0:exact0
 0 -> 1:exact0_loop_at_2
     ---- Requested taken captures:
-    instr 8: taken as i32 -> @param0
+    instr 8: taken -> @param0
 
 
 ====================
