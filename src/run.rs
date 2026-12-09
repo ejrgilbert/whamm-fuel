@@ -86,12 +86,12 @@ pub fn do_analysis<W: WriteColor>(
     // Generate the whamm scripts
     let mut max_whamm_path = cfg.out_path.clone();
     max_whamm_path.push(format!("{}.mm", cfg.max));
-    let max_whamm = crate::codegen::whamm::codegen(&max_wasm_path, &func_map_max);
+    let max_whamm = crate::codegen::whamm::codegen(cfg.fuel, &func_map_max);
     fs::write(max_whamm_path, max_whamm)?;
 
     let mut min_whamm_path = cfg.out_path.clone();
     min_whamm_path.push(format!("{}.mm", cfg.min));
-    let min_whamm = crate::codegen::whamm::codegen(&min_wasm_path, &func_map_min);
+    let min_whamm = crate::codegen::whamm::codegen(cfg.fuel, &func_map_min);
     fs::write(min_whamm_path, min_whamm)?;
     Ok(())
 }

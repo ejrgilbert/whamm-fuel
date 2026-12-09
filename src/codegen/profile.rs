@@ -41,6 +41,7 @@ pub enum Capture {
     Arg(usize),
     Res(usize),
     Taken,
+    Target,
 }
 impl Capture {
     /// Coarse grouping for the debug dump (codegen keys off the variant directly).
@@ -49,6 +50,7 @@ impl Capture {
             Capture::Arg(_) => "operand captures",
             Capture::Res(_) => "result captures",
             Capture::Taken => "taken captures",
+            Capture::Target => "target captures",
         }
     }
 }
@@ -56,6 +58,7 @@ impl Display for Capture {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Capture::Taken => write!(f, "taken"),
+            Capture::Target => write!(f, "target"),
             Capture::Arg(n) => write!(f, "arg{n}"),
             Capture::Res(n) => write!(f, "res{n}"),
         }
@@ -119,6 +122,7 @@ impl CodeGenState {
     pub(crate) fn new_min(slice: &Slice) -> (Self, Vec<DataType>) {
         let mut b = ProfileBuilder::default();
         b.extend_taken(&slice.taken);
+        b.extend_target(&slice.target);
         b.extend_var_cost(&slice.var_cost);
         Self::build(b.params, invoke_for(slice))
     }
@@ -158,6 +162,8 @@ impl CodeGenState {
                 Capture::Res(_) => replace.push(p.slot),
                 // The branch keeps executing and consumes the replayed outcome.
                 Capture::Taken => precede.push(p.slot),
+                // The branch keeps executing and consumes the replayed outcome.
+                Capture::Target => precede.push(p.slot),
                 // An operand folded into the fuel surcharge by `emit_var_cost`.
                 Capture::Arg(_) => {}
             }
@@ -240,6 +246,13 @@ impl ProfileBuilder {
         sorted.sort();
         for instr_idx in sorted {
             self.push(*instr_idx, taken[instr_idx], Capture::Taken);
+        }
+    }
+    fn extend_target(&mut self, target: &HashMap<usize, DataType>) {
+        let mut sorted: Vec<&usize> = target.keys().collect();
+        sorted.sort();
+        for instr_idx in sorted {
+            self.push(*instr_idx, target[instr_idx], Capture::Target);
         }
     }
 }

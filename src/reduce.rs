@@ -16,12 +16,15 @@ pub(crate) fn reduce_slice(slices: &mut [SliceResult], funcs: &[FuncState], wasm
         for slice in result.slices.values_mut() {
             // Reduce the max slice into the min slice
             for &i in &slice.max_slice {
-                let (in_min_slice, need_taken) = visit_op(&body[i]);
+                let (in_min_slice, need_taken, need_target) = visit_op(&body[i]);
                 if in_min_slice {
                     slice.min_slice.insert(i);
                 }
                 if let Some(dt) = need_taken {
                     slice.taken.insert(i, dt);
+                }
+                if let Some(dt) = need_target {
+                    slice.target.insert(i, dt);
                 }
             }
         }
@@ -29,16 +32,20 @@ pub(crate) fn reduce_slice(slices: &mut [SliceResult], funcs: &[FuncState], wasm
 }
 
 /// Classify an op for the minimal slice
-fn visit_op(op: &Operator) -> (bool, Option<DataType>) {
+fn visit_op(op: &Operator) -> (bool, Option<DataType>, Option<DataType>) {
     // If this opcode is in the slice && it's a branching opcode, I want to know if the branch was taken
     let in_min_slice = is_branching_op(op) || matches!(op, Operator::If { .. } | Operator::Return);
-    let need_taken = if in_min_slice && is_branching_op(op) && !matches!(op, Operator::Br { .. })
-        || matches!(op, Operator::If { .. })
-    {
-        Some(DataType::I32)
-    } else {
-        None
-    };
 
-    (in_min_slice, need_taken)
+    // now check if we need the taken/target state
+    if in_min_slice && is_branching_op(op)
+        || matches!(op, Operator::If { .. }) && !matches!(op, Operator::Br { .. })
+    {
+        return if matches!(op, Operator::BrTable { .. }) {
+            (in_min_slice, None, Some(DataType::I32))
+        } else {
+            (in_min_slice, Some(DataType::I32), None)
+        };
+    }
+
+    (in_min_slice, None, None)
 }

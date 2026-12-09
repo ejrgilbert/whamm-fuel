@@ -10,7 +10,7 @@ pub struct FuelConfig {
     #[arg(short, long, value_parser)]
     pub app: std::path::PathBuf,
     /// The initial amount of fuel allotted to the application for compute.
-    pub fuel: u64,
+    pub fuel: i64,
     /// The path that the slice modules and Whamm scripts should be output to.
     #[arg(short, long, value_parser, default_value = "./")]
     pub out_path: std::path::PathBuf,

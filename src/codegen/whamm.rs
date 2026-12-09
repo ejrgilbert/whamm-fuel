@@ -1,30 +1,33 @@
 use crate::codegen::{GeneratedFunc, InvokeSite};
 use indoc::formatdoc;
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
 use wirm::DataType;
 
 const PAD: &str = "    ";
 
 /// Generate the Whamm instrumentation script for one slice variant (max or min).
-pub fn codegen(slice_wasm_path: &Path, meta: &HashMap<u32, Vec<GeneratedFunc>>) -> String {
+pub fn codegen(init_amt: i64, meta: &HashMap<u32, Vec<GeneratedFunc>>) -> String {
     let mut s = String::new();
-    preamble(&mut s, slice_wasm_path);
+    preamble(init_amt, &mut s);
     probes(&mut s, meta);
     s
 }
 
-fn preamble(s: &mut String, slice_wasm_path: &Path) {
+fn preamble(init_amt: i64, s: &mut String) {
     s.push_str(&formatdoc!(
         r#"
     // This is the domain-specific implementation of fuel for the host
     // if it reaches 0, it does whatever it wants to to handle it.
     use fuel;
 
-    // The path to the generated program slice functions
-    var gen_fuel_path: string = "{}";
-    "#,
-        slice_wasm_path.display()
+    // The generated program slice module
+    use slice;
+
+    // Initialize the amount of fuel we have
+    @init {{
+        fuel.fill({init_amt});
+    }}
+    "#
     ));
 }
 
@@ -127,10 +130,7 @@ fn invoke_probes(gf: &GeneratedFunc) -> Vec<Probe> {
     // next pass (loops reuse the frame across iterations).
     let charge = |reset: bool| -> Vec<String> {
         let mut body = vec![
-            format!(
-                r#"var cost: i64 = libcall(gen_fuel_path, "{}", ({args}));"#,
-                gf.fname
-            ),
+            format!(r#"var cost: i64 = slice.{}({args});"#, gf.fname),
             "fuel.consume(cost);".to_string(),
         ];
         if reset {

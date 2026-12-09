@@ -66,6 +66,8 @@ pub struct Slice {
 
     /// This is for the minimum slice, stores the needed `taken` state
     pub(crate) taken: HashMap<usize, DataType>,
+    /// This is for the minimum slice, stores the needed `target` state
+    pub(crate) target: HashMap<usize, DataType>,
 
     /// variable-cost op instruction indices kept in this region
     pub(crate) var_cost: HashMap<usize, VarCost>,
