@@ -61,8 +61,8 @@ impl Capture {
 impl Display for Capture {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            Capture::Taken => write!(f, "taken as i32"),
-            Capture::Target => write!(f, "target as i32"),
+            Capture::Taken => write!(f, "taken"),
+            Capture::Target => write!(f, "target"),
             Capture::Arg(n) => write!(f, "arg{n}"),
             Capture::Res(n) => write!(f, "res{n}"),
         }

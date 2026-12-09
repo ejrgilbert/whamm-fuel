@@ -1,7 +1,8 @@
-use crate::codegen::{GeneratedFunc, InvokeSite};
+use crate::codegen::{GeneratedFunc, InvokeSite, ProfileParam};
 use indoc::formatdoc;
 use std::collections::{BTreeMap, HashMap};
 use wirm::DataType;
+use crate::codegen::profile::Capture;
 
 const PAD: &str = "    ";
 
@@ -24,9 +25,7 @@ fn preamble(init_amt: i64, s: &mut String) {
     use slice;
 
     // Initialize the amount of fuel we have
-    wasm:begin {{
-        fuel.fill({init_amt});
-    }}
+    @init fuel.fill({init_amt});
     "#
     ));
 }
@@ -97,19 +96,19 @@ impl Probe {
 /// Probes that capture state in frame vars.
 fn capture_probes(gf: &GeneratedFunc) -> Vec<Probe> {
     // instr_idx -> (opcode spec name, assignments)
-    let mut by_instr: BTreeMap<usize, (&str, Vec<String>)> = BTreeMap::new();
+    let mut by_instr: BTreeMap<usize, (String, Vec<String>)> = BTreeMap::new();
     for p in gf.profile.iter() {
         let entry = by_instr
             .entry(p.instr_idx)
-            .or_insert_with(|| (p.opcode.as_str(), Vec::new()));
-        entry.1.push(format!("{} = {};", fv(p.slot), p.capture));
+            .or_insert_with(|| (format!("{}{}:{}", p.opcode, type_bound(p), mode_of(&p.capture)), Vec::new()));
+        entry.1.push(format!("{} = {} as {};", fv(p.slot), p.capture, ty_to_str(&p.ty)));
     }
 
     by_instr
         .into_iter()
-        .map(|(instr_idx, (opcode, assigns))| Probe {
+        .map(|(instr_idx, (evt, assigns))| Probe {
             comments: vec![],
-            spec: format!("wasm:opcode:{opcode}:before"),
+            spec: format!("wasm:opcode:{evt}"),
             preds: vec![
                 format!("fid == {}", gf.fid),
                 format!("opidx == {instr_idx}"),
@@ -186,6 +185,22 @@ fn zero(ty: &DataType) -> &'static str {
     match ty {
         DataType::F32 | DataType::F64 => "0.0",
         _ => "0",
+    }
+}
+
+pub(crate) fn type_bound(p: &ProfileParam) -> String {
+    if let Capture::Res(i) = &p.capture {
+        format!("(res{}: {})", i, ty_to_str(&p.ty))
+    } else {
+        "".to_string()
+    }
+}
+pub fn mode_of(p: &Capture) -> &'static str {
+    match p {
+        Capture::Arg(_) |
+        Capture::Taken |
+        Capture::Target => "before",
+        Capture::Res(_) => "after"
     }
 }
 
