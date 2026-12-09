@@ -26,6 +26,10 @@ pub struct FuelConfig {
     /// Fuel charged once per function ACTIVATION, independent of the function's body.
     #[arg(long, value_parser, default_value_t = 1)]
     pub func_activation_cost: i64,
+    /// Fuel charged ONCE at instantiation when the module has any active data segment.
+    /// This is a flat cost independent of memory/data size.
+    #[arg(long, value_parser, default_value_t = 16385)]
+    pub mem_init_cost: i64,
     /// The per-operator fuel cost model. Not exposed on the CLI; programmatic
     /// callers can override it, otherwise the preset default is used.
     #[clap(skip)]

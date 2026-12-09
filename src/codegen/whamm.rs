@@ -7,14 +7,18 @@ use crate::codegen::profile::Capture;
 const PAD: &str = "    ";
 
 /// Generate the Whamm instrumentation script for one slice variant (max or min).
-pub fn codegen(init_amt: i64, meta: &HashMap<u32, Vec<GeneratedFunc>>) -> String {
+pub fn codegen(
+    init_amt: i64,
+    instantiation_cost: i64,
+    meta: &HashMap<u32, Vec<GeneratedFunc>>,
+) -> String {
     let mut s = String::new();
-    preamble(init_amt, &mut s);
+    preamble(init_amt, instantiation_cost, &mut s);
     probes(&mut s, meta);
     s
 }
 
-fn preamble(init_amt: i64, s: &mut String) {
+fn preamble(init_amt: i64, instantiation_cost: i64, s: &mut String) {
     s.push_str(&formatdoc!(
         r#"
     // This is the domain-specific implementation of fuel for the host
@@ -28,6 +32,9 @@ fn preamble(init_amt: i64, s: &mut String) {
     @init fuel.fill({init_amt});
     "#
     ));
+    if instantiation_cost > 0 {
+        s.push_str(&format!("@init fuel.consume({instantiation_cost});\n"));
+    }
 }
 
 /// Generate the probes per generated function

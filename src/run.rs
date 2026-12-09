@@ -85,15 +85,22 @@ pub fn do_analysis<W: WriteColor>(
     min_wasm_path.push(format!("{}.wasm", cfg.min));
     write_bytes(&mut out, &gen_wasm_min.encode()?, &min_wasm_path)?;
 
+    // If we have an active data segment, charge the flat memory cost.
+    let has_active_data = wasm
+        .data
+        .iter()
+        .any(|d| matches!(d.kind, wirm::ir::types::DataSegmentKind::Active { .. }));
+    let instantiation_cost = if has_active_data { cfg.mem_init_cost } else { 0 };
+
     // Generate the whamm scripts
     let mut max_whamm_path = cfg.out_path.clone();
     max_whamm_path.push(format!("{}.mm", cfg.max));
-    let max_whamm = crate::codegen::whamm::codegen(cfg.fuel, &func_map_max);
+    let max_whamm = crate::codegen::whamm::codegen(cfg.fuel, instantiation_cost, &func_map_max);
     fs::write(max_whamm_path, max_whamm)?;
 
     let mut min_whamm_path = cfg.out_path.clone();
     min_whamm_path.push(format!("{}.mm", cfg.min));
-    let min_whamm = crate::codegen::whamm::codegen(cfg.fuel, &func_map_min);
+    let min_whamm = crate::codegen::whamm::codegen(cfg.fuel, instantiation_cost, &func_map_min);
     fs::write(min_whamm_path, min_whamm)?;
     Ok(())
 }

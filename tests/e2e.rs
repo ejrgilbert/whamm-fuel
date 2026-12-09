@@ -184,6 +184,7 @@ fn generate_slices(name: &str) -> Result<()> {
             min: format!("{name}-min"),
             comp_type: Exact,
             func_activation_cost: 1,
+            mem_init_cost: 16385,
             op_cost: OperatorCost::default(),
         },
     )
