@@ -1,55 +1,37 @@
+use crate::utils::stack_effects;
 use wirm::ir::id::{FunctionID, TypeID};
 use wirm::ir::module::module_types::Types;
-use wirm::iterator::module_iterator::ModuleIterator;
-use wirm::{Location, Module};
 use wirm::iterator::iterator_trait::Iterator;
+use wirm::iterator::module_iterator::ModuleIterator;
 use wirm::wasmparser::Operator;
-use crate::utils::stack_effects;
+use wirm::{Location, Module};
 
 #[derive(Debug, Default, Clone)]
 pub enum Origin {
     /// Value produced by an instruction index
-    Instr {
-        instr_idx: usize
-    },
+    Instr { instr_idx: usize },
     /// Global variable
-    Global {
-        instr_idx: usize,
-        gid: u32,
-    },
+    Global { instr_idx: usize, gid: u32 },
     /// Function parameter (index)
-    Param {
-        instr_idx: usize,
-        lid: u32,
-    },
+    Param { instr_idx: usize, lid: u32 },
     /// Memory load at instruction index
-    Load {
-        instr_idx: usize
-    },
+    Load { instr_idx: usize },
     /// Memory op (memory.size/memory.grow)
-    Mem {
-        instr_idx: usize
-    },
+    Mem { instr_idx: usize },
     /// Direct call at instruction index
-    Call {
-        result_idx: usize,
-        instr_idx: usize
-    },
+    Call { result_idx: usize, instr_idx: usize },
     /// Indirect call at instruction index
-    CallIndirect {
-        result_idx: usize,
-        instr_idx: usize
-    },
+    CallIndirect { result_idx: usize, instr_idx: usize },
 
     /// Unknown / external / untracked
     #[default]
-    Untracked
+    Untracked,
 }
 
 /// Operator we care about for slicing & identification.
 #[derive(Debug, Clone)]
 pub enum OpKind {
-    Control,      // br_if, if, br_table, br, select (select we treat specially)
+    Control, // br_if, if, br_table, br, select (select we treat specially)
     Other,
 }
 
@@ -58,20 +40,20 @@ pub enum OpKind {
 pub struct InstrInfo {
     pub(crate) kind: OpKind,
     /// immediate origins used as inputs by this instruction (in order popped)
-    pub(crate) inputs: Vec<Origin>
+    pub(crate) inputs: Vec<Origin>,
 }
 
 pub struct FuncState {
     pub(crate) fid: u32,
     pub(crate) total_params: usize,
-    pub(crate) instrs: Vec<InstrInfo>,         // information about instrs (used to create the slice)
+    pub(crate) instrs: Vec<InstrInfo>, // information about instrs (used to create the slice)
 }
 impl FuncState {
     fn new(taint_state: FuncTaint) -> Self {
         Self {
             fid: taint_state.fid,
             total_params: taint_state.total_params,
-            instrs: taint_state.instrs
+            instrs: taint_state.instrs,
         }
     }
 }
@@ -94,8 +76,16 @@ struct FuncTaint {
 impl FuncTaint {
     fn new(wasm: &Module, fid: FunctionID) -> FuncTaint {
         // number of locals is total_params + num_locals!
-        let lf = wasm.functions.unwrap_local(FunctionID(*fid)).expect(&format!("No local function with ID: {fid}"));
-        let Some(Types::FuncType { params: total_params, results: total_results , ..}) = wasm.types.get(lf.ty_id) else {
+        let lf = wasm
+            .functions
+            .unwrap_local(FunctionID(*fid))
+            .expect(&format!("No local function with ID: {fid}"));
+        let Some(Types::FuncType {
+            params: total_params,
+            results: total_results,
+            ..
+        }) = wasm.types.get(lf.ty_id)
+        else {
             panic!("Should have found a function type!");
         };
         let total_locals = total_params.len() + lf.body.num_locals as usize;
@@ -104,7 +94,10 @@ impl FuncTaint {
         // parameter only while the local still holds it (not once overwritten).
         let mut local_origin = vec![Origin::default(); total_locals];
         for (lid, slot) in local_origin.iter_mut().take(total_params.len()).enumerate() {
-            *slot = Origin::Param { instr_idx: 0, lid: lid as u32 };
+            *slot = Origin::Param {
+                instr_idx: 0,
+                lid: lid as u32,
+            };
         }
 
         Self {
@@ -118,7 +111,10 @@ impl FuncTaint {
 
     fn get_local_origin(&mut self, i: u32, instr_idx: usize) -> Origin {
         match &self.local_origin[i as usize] {
-            Origin::Param { lid, .. } => Origin::Param { instr_idx, lid: *lid },
+            Origin::Param { lid, .. } => Origin::Param {
+                instr_idx,
+                lid: *lid,
+            },
             other => other.clone(),
         }
     }
@@ -157,16 +153,27 @@ pub fn analyze(wasm: &mut Module) -> Vec<FuncState> {
     let mut state = FuncTaint::default();
     while first || mi.next().is_some() {
         let (
-            Location::Module {func_idx, instr_idx} |
-            Location::Component {func_idx, instr_idx, ..},
-            is_func_end
+            Location::Module {
+                func_idx,
+                instr_idx,
+            }
+            | Location::Component {
+                func_idx,
+                instr_idx,
+                ..
+            },
+            is_func_end,
         ) = mi.curr_loc();
 
         if instr_idx == 0 {
             // we're at the start of a new function! --> reset state
             if !first {
                 // only save if this isn't the first function we're visiting
-                assert!(state.stack.len() == state.total_results || state.stack.is_empty(), "still had stack values leftover: {:?}", state.stack);
+                assert!(
+                    state.stack.len() == state.total_results || state.stack.is_empty(),
+                    "still had stack values leftover: {:?}",
+                    state.stack
+                );
                 funcs.push(FuncState::new(state));
             }
 
@@ -208,16 +215,19 @@ pub fn analyze(wasm: &mut Module) -> Vec<FuncState> {
                 state.stack.push(val.clone());
                 state.instrs.push(InstrInfo {
                     kind: OpKind::Other,
-                    inputs: vec![val]
+                    inputs: vec![val],
                 });
             }
 
             // ---------------- Globals ----------------
             Operator::GlobalGet { global_index } => {
-                state.stack.push(Origin::Global {instr_idx, gid: *global_index});
+                state.stack.push(Origin::Global {
+                    instr_idx,
+                    gid: *global_index,
+                });
                 state.instrs.push(InstrInfo {
                     kind: OpKind::Other,
-                    inputs: vec![]
+                    inputs: vec![],
                 });
             }
 
@@ -226,7 +236,7 @@ pub fn analyze(wasm: &mut Module) -> Vec<FuncState> {
                 // TODO: Why doesn't this set Global origin?
                 state.instrs.push(InstrInfo {
                     kind: OpKind::Other,
-                    inputs: vec![val]
+                    inputs: vec![val],
                 });
             }
 
@@ -248,10 +258,10 @@ pub fn analyze(wasm: &mut Module) -> Vec<FuncState> {
             | Operator::I64Load32U { .. } => {
                 let addr_origin = state.stack.pop().unwrap();
                 // mark produced value as coming from this load instruction (instr_idx)
-                state.stack.push(Origin::Load {instr_idx});
+                state.stack.push(Origin::Load { instr_idx });
                 state.instrs.push(InstrInfo {
                     kind: OpKind::Other,
-                    inputs: vec![addr_origin]
+                    inputs: vec![addr_origin],
                 });
             }
 
@@ -265,32 +275,44 @@ pub fn analyze(wasm: &mut Module) -> Vec<FuncState> {
                 state.stack.push(Origin::Mem { instr_idx });
                 state.instrs.push(InstrInfo {
                     kind: OpKind::Other,
-                    inputs
+                    inputs,
                 });
             }
 
             // ---------------- Branch / Control ----------------
-            Operator::BrIf { .. } | Operator::BrTable { .. }
-            | Operator::BrOnNull {..} | Operator::BrOnNonNull {..}
-            | Operator::BrOnCast {..} | Operator::BrOnCastFail {..} => {
+            Operator::BrIf { .. }
+            | Operator::BrTable { .. }
+            | Operator::BrOnNull { .. }
+            | Operator::BrOnNonNull { .. }
+            | Operator::BrOnCast { .. }
+            | Operator::BrOnCastFail { .. } => {
                 // pops condition
                 let cond = state.stack.pop().unwrap();
                 state.instrs.push(InstrInfo {
                     kind: OpKind::Control,
-                    inputs: vec![cond]
+                    inputs: vec![cond],
                 });
             }
 
             // ---------------- Calls ----------------
-            Operator::Call {..} | Operator::CallIndirect {..} => {
+            Operator::Call { .. } | Operator::CallIndirect { .. } => {
                 let (tid, kind) = if let Operator::Call { function_index } = op {
-                    (mi.module.functions.get(FunctionID(*function_index)).get_type_id(), OpKind::Other)
-                } else if let Operator::CallIndirect {type_index, ..} = op {
+                    (
+                        mi.module
+                            .functions
+                            .get(FunctionID(*function_index))
+                            .get_type_id(),
+                        OpKind::Other,
+                    )
+                } else if let Operator::CallIndirect { type_index, .. } = op {
                     (TypeID(*type_index), OpKind::Other)
                 } else {
                     unreachable!()
                 };
-                let (pops, pushes) = if let Some(Types::FuncType { params , results, ..}) = mi.module.types.get(tid) {
+                let (pops, pushes) = if let Some(Types::FuncType {
+                    params, results, ..
+                }) = mi.module.types.get(tid)
+                {
                     (params.len(), results.len())
                 } else {
                     panic!("Should have found a function type!");
@@ -306,30 +328,27 @@ pub fn analyze(wasm: &mut Module) -> Vec<FuncState> {
                     state.stack.push(if let Operator::Call { .. } = op {
                         Origin::Call {
                             result_idx: i,
-                            instr_idx
+                            instr_idx,
                         }
-                    } else if let Operator::CallIndirect {..} = op {
+                    } else if let Operator::CallIndirect { .. } = op {
                         Origin::CallIndirect {
                             result_idx: i,
-                            instr_idx
+                            instr_idx,
                         }
                     } else {
                         unreachable!()
                     })
                 }
-                state.instrs.push(InstrInfo {
-                    kind,
-                    inputs
-                });
+                state.instrs.push(InstrInfo { kind, inputs });
             }
 
-            Operator::Return {..} => {
+            Operator::Return { .. } => {
                 for _ in 0..state.total_results {
                     state.stack.pop();
                 }
                 state.instrs.push(InstrInfo {
                     kind: OpKind::Control,
-                    inputs: vec![]
+                    inputs: vec![],
                 });
             }
 
@@ -343,10 +362,7 @@ pub fn analyze(wasm: &mut Module) -> Vec<FuncState> {
                 };
                 let (_, num_results) = stack_effects(op, mi.module);
                 state.push_control(num_results);
-                state.instrs.push(InstrInfo {
-                    kind,
-                    inputs
-                });
+                state.instrs.push(InstrInfo { kind, inputs });
             }
 
             Operator::End => {
@@ -357,32 +373,39 @@ pub fn analyze(wasm: &mut Module) -> Vec<FuncState> {
                 }
                 state.instrs.push(InstrInfo {
                     kind: OpKind::Other,
-                    inputs: vec![]
+                    inputs: vec![],
                 });
-            },
+            }
 
             // ---------------- Others ----------------
             _ => {
                 let (pops, pushes) = stack_effects(op, mi.module);
                 let mut inputs = Vec::new();
                 for i in 0..pops {
-                    inputs.insert(0, state.stack.pop().unwrap_or_else( || {
-                        unreachable!("Issue when popping @{} for opcode: {op:?}", i)
-                    }));
+                    inputs.insert(
+                        0,
+                        state.stack.pop().unwrap_or_else(|| {
+                            unreachable!("Issue when popping @{} for opcode: {op:?}", i)
+                        }),
+                    );
                 }
 
                 for _ in 0..pushes {
-                    state.stack.push(Origin::Instr {instr_idx})
+                    state.stack.push(Origin::Instr { instr_idx })
                 }
                 state.instrs.push(InstrInfo {
                     kind: OpKind::Other,
-                    inputs
+                    inputs,
                 });
             }
         }
     }
     // push the state of the final function
-    assert!(state.stack.len() == state.total_results || state.stack.is_empty(), "still had stack values leftover: {:?}", state.stack);
+    assert!(
+        state.stack.len() == state.total_results || state.stack.is_empty(),
+        "still had stack values leftover: {:?}",
+        state.stack
+    );
     funcs.push(FuncState::new(state));
 
     funcs

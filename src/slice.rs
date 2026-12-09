@@ -1,13 +1,13 @@
-use std::collections::{HashMap, HashSet, VecDeque};
-use wirm::ir::id::{FunctionID, GlobalID, TypeID};
-use wirm::ir::module::module_types::Types;
-use wirm::{DataType, Module};
-use wirm::ir::module::module_globals::{GlobalKind, ImportedGlobal, LocalGlobal};
-use wirm::wasmparser::Operator;
 use crate::analyze::{FuncState, InstrInfo, OpKind, Origin};
-use crate::cfg::{Cfg, LoopRegion};
+use crate::cfg::{region_owns, Cfg, LoopRegion};
 use crate::cost::{variable_surcharge, OperatorCost, VarCost};
 use crate::utils::is_branching_op;
+use std::collections::{HashMap, HashSet, VecDeque};
+use wirm::ir::id::{FunctionID, GlobalID, TypeID};
+use wirm::ir::module::module_globals::{GlobalKind, ImportedGlobal, LocalGlobal};
+use wirm::ir::module::module_types::Types;
+use wirm::wasmparser::Operator;
+use wirm::{DataType, Module};
 
 /// Result of the slice analysis.
 #[derive(Debug, Default)]
@@ -22,7 +22,9 @@ pub struct SliceResult {
 impl SliceResult {
     fn new(fid: u32, total_params: usize) -> Self {
         Self {
-            fid, total_params, ..Default::default()
+            fid,
+            total_params,
+            ..Default::default()
         }
     }
     fn add_slice(&mut self, instr_idx: usize, slice: Slice) {
@@ -31,8 +33,8 @@ impl SliceResult {
 }
 #[derive(Debug, Default)]
 pub struct Slice {
-    pub(crate) start_instr_idx: usize,  // (inclusive)
-    pub(crate) end_instr_idx: usize,    // (exclusive)
+    pub(crate) start_instr_idx: usize, // (inclusive)
+    pub(crate) end_instr_idx: usize,   // (exclusive)
     pub(crate) spec_name: String,
     /// all instruction indices that are in the MAXIMAL backward slice (influencing control).
     pub(crate) max_slice: HashSet<usize>,
@@ -43,10 +45,10 @@ pub struct Slice {
     /// local.get instruction indices that tie back to a
     /// function parameter that influence control
     /// remembers the parameter type as well.
-    pub(crate) params: HashMap<(u32, usize), DataType>,         // (local_id, instr_idx) -> datatype
+    pub(crate) params: HashMap<(u32, usize), DataType>, // (local_id, instr_idx) -> datatype
     /// global.get instruction indices that influence control
     /// remembers the parameter type as well.
-    pub(crate) globals: HashMap<(u32, usize), DataType>,        // (local_id, instr_idx) -> datatype
+    pub(crate) globals: HashMap<(u32, usize), DataType>, // (local_id, instr_idx) -> datatype
     /// load instruction indices that influence control
     /// remembers the value's type as well.
     pub(crate) loads: HashMap<usize, DataType>,
@@ -81,11 +83,18 @@ pub struct LoopInfo {
     pub exits: Vec<usize>,
 }
 
-pub fn slice_program(func_taints: &[FuncState], op_cost: &OperatorCost, wasm: &Module) -> Vec<SliceResult> {
+pub fn slice_program(
+    func_taints: &[FuncState],
+    op_cost: &OperatorCost,
+    wasm: &Module,
+) -> Vec<SliceResult> {
     let mut results = Vec::new();
     for taint in func_taints.iter() {
-        let lf = wasm.functions.unwrap_local(FunctionID(taint.fid)).expect(&format!("No local function with ID: {}", taint.fid));
-        let Some(Types::FuncType { params , ..}) = wasm.types.get(lf.ty_id) else {
+        let lf = wasm
+            .functions
+            .unwrap_local(FunctionID(taint.fid))
+            .expect(&format!("No local function with ID: {}", taint.fid));
+        let Some(Types::FuncType { params, .. }) = wasm.types.get(lf.ty_id) else {
             panic!("Should have found a function type!");
         };
         let body = lf.body.instructions.get_ops();
@@ -95,10 +104,34 @@ pub fn slice_program(func_taints: &[FuncState], op_cost: &OperatorCost, wasm: &M
         let mut result = SliceResult::new(taint.fid, taint.total_params);
         // The whole function body is one region; each loop body is an additional
         // region (generating its own function that models a single iteration).
-        slice_region(&mut result, taint.fid, String::new(), 0, body.len(), &taint.instrs, params, loops, op_cost, wasm, None);
+        slice_region(
+            &mut result,
+            taint.fid,
+            String::new(),
+            0,
+            body.len(),
+            &taint.instrs,
+            params,
+            loops,
+            op_cost,
+            wasm,
+            None,
+        );
         for l in loops {
             // the loop body is `header + 1 .. end`
-            slice_region(&mut result, taint.fid, format!("_loop_at_{}", l.header), l.header + 1, l.end, &taint.instrs, params, loops, op_cost, wasm, Some(loop_info(&cfg, l)));
+            slice_region(
+                &mut result,
+                taint.fid,
+                format!("_loop_at_{}", l.header),
+                l.header + 1,
+                l.end,
+                &taint.instrs,
+                params,
+                loops,
+                op_cost,
+                wasm,
+                Some(loop_info(&cfg, l)),
+            );
         }
         results.push(result);
     }
@@ -113,20 +146,32 @@ fn loop_info(cfg: &Cfg, l: &LoopRegion) -> LoopInfo {
             exits.push(i);
         }
     }
-    LoopInfo { header: l.header, exits }
+    LoopInfo {
+        header: l.header,
+        exits,
+    }
 }
 
 /// Backward slice over the region `[start, end)` of a function body, excludes nested loops.
-fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: usize, end: usize,
-                instrs_info: &[InstrInfo], func_params: &[DataType], loops: &[LoopRegion], op_cost: &OperatorCost, wasm: &Module, loop_info: Option<LoopInfo>) {
+fn slice_region(
+    result: &mut SliceResult,
+    fid: u32,
+    spec_name: String,
+    start: usize,
+    end: usize,
+    instrs_info: &[InstrInfo],
+    func_params: &[DataType],
+    loops: &[LoopRegion],
+    op_cost: &OperatorCost,
+    wasm: &Module,
+    loop_info: Option<LoopInfo>,
+) {
     let op_at = |instr_idx: usize| -> &Operator {
-        let lf = wasm.functions.unwrap_local(FunctionID(fid)).expect(&format!("No local function with ID: {fid}"));
+        let lf = wasm
+            .functions
+            .unwrap_local(FunctionID(fid))
+            .expect(&format!("No local function with ID: {fid}"));
         lf.body.instructions.get_ops().get(instr_idx).unwrap()
-    };
-    // An instruction belongs to this region if it's in `[start, end)` and not in a loop body.
-    let owned = |i: usize| {
-        i >= start && i < end
-            && !loops.iter().any(|l| l.header >= start && l.header < end && l.contains(i))
     };
 
     let mut worklist: VecDeque<Origin> = VecDeque::new();
@@ -141,7 +186,7 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
 
     // Seed the worklist from the control instructions owned by this region.
     for i in start..end {
-        if !owned(i) {
+        if !region_owns(start, end, loops, i) {
             continue;
         }
         if let OpKind::Control = instrs_info[i].kind {
@@ -155,8 +200,8 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
     // Trace origins backwards
     while let Some(origin) = worklist.pop_front() {
         match origin {
-            Origin::Instr {instr_idx} => {
-                if !owned(instr_idx) {
+            Origin::Instr { instr_idx } => {
+                if !region_owns(start, end, loops, instr_idx) {
                     continue;
                 }
                 // if this instruction already included, skip
@@ -168,7 +213,7 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
                 }
             }
 
-            Origin::Load {instr_idx} => {
+            Origin::Load { instr_idx } => {
                 let load_ty = match op_at(instr_idx) {
                     Operator::I32Load { .. }
                     | Operator::I32Load8S { .. }
@@ -184,7 +229,7 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
                     | Operator::I64Load32U { .. } => DataType::I64,
                     Operator::F32Load { .. } => DataType::F32,
                     Operator::F64Load { .. } => DataType::F64,
-                    op => panic!("Load opcode not supported: {op:?}")
+                    op => panic!("Load opcode not supported: {op:?}"),
                 };
 
                 // Mark the load itself as influencing control
@@ -196,7 +241,7 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
                 included_instrs.insert(instr_idx);
             }
 
-            Origin::Mem {instr_idx} => {
+            Origin::Mem { instr_idx } => {
                 // memory.size/memory.grow both produce a single i32 result.
                 if included_mem.insert(instr_idx, DataType::I32).is_some() {
                     continue;
@@ -205,48 +250,65 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
                 included_instrs.insert(instr_idx);
             }
 
-            Origin::Call {instr_idx, result_idx} => {
+            Origin::Call {
+                instr_idx,
+                result_idx,
+            } => {
                 let call_arg_ty = match op_at(instr_idx) {
                     Operator::Call { function_index } => {
-                        let Some(Types::FuncType { results, ..}) = wasm.types.get(wasm.functions.get_type_id(FunctionID(*function_index))) else {
+                        let Some(Types::FuncType { results, .. }) = wasm
+                            .types
+                            .get(wasm.functions.get_type_id(FunctionID(*function_index)))
+                        else {
                             panic!("Should have found a function type!");
                         };
                         *results.get(result_idx).unwrap()
-                    },
-                    op => panic!("Call opcode not supported: {op:?}")
+                    }
+                    op => panic!("Call opcode not supported: {op:?}"),
                 };
 
                 // Mark the call itself as influencing control
-                if included_calls.insert((instr_idx, result_idx), call_arg_ty).is_some() {
+                if included_calls
+                    .insert((instr_idx, result_idx), call_arg_ty)
+                    .is_some()
+                {
                     continue;
                 }
                 // also include the call instruction index in the instr set
                 included_instrs.insert(instr_idx);
             }
 
-            Origin::CallIndirect {instr_idx, result_idx} => {
+            Origin::CallIndirect {
+                instr_idx,
+                result_idx,
+            } => {
                 let call_arg_ty = match op_at(instr_idx) {
                     Operator::CallIndirect { type_index, .. } => {
-                        let Some(Types::FuncType { results, ..}) = wasm.types.get(TypeID(*type_index)) else {
+                        let Some(Types::FuncType { results, .. }) =
+                            wasm.types.get(TypeID(*type_index))
+                        else {
                             panic!("Should have found a function type!");
                         };
                         *results.get(result_idx).unwrap()
-                    },
-                    op => panic!("CallIndirect opcode not supported: {op:?}")
+                    }
+                    op => panic!("CallIndirect opcode not supported: {op:?}"),
                 };
 
                 // Mark the call itself as influencing control
-                if included_call_indirects.insert((instr_idx, result_idx), call_arg_ty).is_some() {
+                if included_call_indirects
+                    .insert((instr_idx, result_idx), call_arg_ty)
+                    .is_some()
+                {
                     continue;
                 }
                 // also include the call instruction index in the instr set
                 included_instrs.insert(instr_idx);
             }
 
-            Origin::Global {gid, instr_idx} => {
+            Origin::Global { gid, instr_idx } => {
                 let kind = wasm.globals.get_kind(GlobalID(gid));
-                let (GlobalKind::Local(LocalGlobal {ty, ..}) |
-                GlobalKind::Import(ImportedGlobal {ty, ..})) = kind;
+                let (GlobalKind::Local(LocalGlobal { ty, .. })
+                | GlobalKind::Import(ImportedGlobal { ty, .. })) = kind;
                 let global_ty = DataType::from(ty.content_type);
 
                 included_globals.insert((gid, instr_idx), global_ty);
@@ -254,7 +316,7 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
                 included_instrs.insert(instr_idx);
             }
 
-            Origin::Param{lid, instr_idx} => {
+            Origin::Param { lid, instr_idx } => {
                 let param_ty = *func_params.get(lid as usize).unwrap();
                 included_params.insert((lid, instr_idx), param_ty);
                 // also include the instruction index in the instr set
@@ -268,7 +330,7 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
     // Forward-scan the region for variable-cost ops.
     let mut included_var_cost: HashMap<usize, VarCost> = HashMap::new();
     for i in start..end {
-        if owned(i) {
+        if region_owns(start, end, loops, i) {
             if let Some(var_cost) = variable_surcharge(op_at(i), op_cost) {
                 included_var_cost.insert(i, var_cost);
             }
@@ -291,7 +353,7 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
             var_cost: included_var_cost,
             loop_info,
             ..Default::default()
-        }
+        },
     );
 }
 
@@ -314,7 +376,10 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
 
 pub fn save_structure(slices: &mut [SliceResult], funcs: &[FuncState], wasm: &Module) {
     for (result, func) in slices.iter_mut().zip(funcs.iter()) {
-        let lf = wasm.functions.unwrap_local(FunctionID(func.fid)).expect(&format!("No local function with ID: {}", func.fid));
+        let lf = wasm
+            .functions
+            .unwrap_local(FunctionID(func.fid))
+            .expect(&format!("No local function with ID: {}", func.fid));
         let body = lf.body.instructions.get_ops();
         let cfg = Cfg::build(body);
         let enclosing = enclosing_constructs(body);
@@ -334,7 +399,9 @@ fn enclosing_constructs(body: &[Operator]) -> Vec<Vec<usize>> {
         out[i] = stack.clone();
         match op {
             Operator::Block { .. } | Operator::Loop { .. } | Operator::If { .. } => stack.push(i),
-            Operator::End => { stack.pop(); }
+            Operator::End => {
+                stack.pop();
+            }
             _ => {}
         }
     }
@@ -343,21 +410,21 @@ fn enclosing_constructs(body: &[Operator]) -> Vec<Vec<usize>> {
 
 /// Compute the structural support set for one slice (within its `[start, end)`
 /// region), given the CFG and precomputed enclosing constructs.
-fn compute_support(slice: &Slice, body: &[Operator], cfg: &Cfg, enclosing: &[Vec<usize>], loops: &[LoopRegion]) -> HashSet<usize> {
+fn compute_support(
+    slice: &Slice,
+    body: &[Operator],
+    cfg: &Cfg,
+    enclosing: &[Vec<usize>],
+    loops: &[LoopRegion],
+) -> HashSet<usize> {
     let start = slice.start_instr_idx;
     let end = slice.end_instr_idx;
-    // An instruction owned by a loop nested within this slice (header inside the
-    // region) belongs to that loop's own generated function.
-    let in_nested_loop = |i: usize| {
-        loops.iter().any(|l| l.header >= start && l.header < end && l.contains(i))
-    };
-    let in_region = |i: usize| i >= start && i < end && !in_nested_loop(i);
     let mut support: HashSet<usize> = HashSet::new();
 
     // 1. Keep unconditional control transfers in the region (conditional branches
     //    are already in `max_slice`).
     for i in start..end {
-        if in_region(i)
+        if region_owns(start, end, loops, i)
             && (is_branching_op(&body[i]) || matches!(body[i], Operator::Return))
             && !slice.max_slice.contains(&i)
         {
@@ -368,17 +435,24 @@ fn compute_support(slice: &Slice, body: &[Operator], cfg: &Cfg, enclosing: &[Vec
     // 2. Keep the control structure enclosing everything we keep (sliced ops + the
     //    transfers from step 1). `br` can only target an enclosing construct, so this
     //    closure also covers every kept branch's target.
-    let keep_structure_for: Vec<usize> = slice.max_slice.iter().copied()
+    let keep_structure_for: Vec<usize> = slice
+        .max_slice
+        .iter()
+        .copied()
         .chain(support.iter().copied())
         .collect();
     for x in keep_structure_for {
         for &opener in &enclosing[x] {
-            if !in_region(opener) {
+            if !region_owns(start, end, loops, opener) {
                 continue; // belongs to an outer region (e.g. the enclosing loop)
             }
-            for cand in [Some(opener), cfg.matching_else[opener], cfg.matching_end[opener]] {
+            for cand in [
+                Some(opener),
+                cfg.matching_else[opener],
+                cfg.matching_end[opener],
+            ] {
                 if let Some(idx) = cand {
-                    if in_region(idx) && !slice.max_slice.contains(&idx) {
+                    if region_owns(start, end, loops, idx) && !slice.max_slice.contains(&idx) {
                         support.insert(idx);
                     }
                 }

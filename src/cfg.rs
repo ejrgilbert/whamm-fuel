@@ -41,6 +41,16 @@ impl LoopRegion {
     }
 }
 
+/// Whether instruction `i` belongs to the region `[start, end)` and is not inside
+/// a nested loop.
+pub fn region_owns(start: usize, end: usize, loops: &[LoopRegion], i: usize) -> bool {
+    i >= start
+        && i < end
+        && !loops
+            .iter()
+            .any(|l| l.header >= start && l.header < end && l.contains(i))
+}
+
 impl Cfg {
     /// Build the CFG for a function `body` (the full operator stream, whose final
     /// op is the function's implicit `End`).
@@ -75,7 +85,10 @@ impl Cfg {
                     succs[i].push(i + 1);
                     // `br` to a loop lands back at the loop header.
                     frames.push(i + 1);
-                    loops.push(LoopRegion { header: i, end: matching_end[i].unwrap() });
+                    loops.push(LoopRegion {
+                        header: i,
+                        end: matching_end[i].unwrap(),
+                    });
                 }
                 Operator::If { .. } => {
                     // cond true -> then-arm (fallthrough)
@@ -130,7 +143,15 @@ impl Cfg {
             }
         }
 
-        Cfg { n, succs, preds, exit, matching_end, matching_else, loops }
+        Cfg {
+            n,
+            succs,
+            preds,
+            exit,
+            matching_end,
+            matching_else,
+            loops,
+        }
     }
 
     /// Immediate post-dominators, computed as immediate dominators on the reverse
@@ -199,7 +220,11 @@ impl Cfg {
                 let mut new_idom = UNDEF;
                 for &p in &self.succs[b] {
                     if idom[p] != UNDEF {
-                        new_idom = if new_idom == UNDEF { p } else { intersect(p, new_idom, &idom) };
+                        new_idom = if new_idom == UNDEF {
+                            p
+                        } else {
+                            intersect(p, new_idom, &idom)
+                        };
                     }
                 }
                 if new_idom != UNDEF && idom[b] != new_idom {
@@ -247,7 +272,6 @@ impl Cfg {
         }
         cd
     }
-
 }
 
 /// For each `Block`/`Loop`/`If`, find its matching `End`; for each `If` with an
@@ -318,11 +342,11 @@ mod tests {
     fn loop_with_br_if() {
         // loop { nop; br_if 0 } end(loop) end(func)
         let body = vec![
-            Operator::Loop { blockty: bt() },   // 0
-            Operator::Nop,                      // 1
+            Operator::Loop { blockty: bt() },     // 0
+            Operator::Nop,                        // 1
             Operator::BrIf { relative_depth: 0 }, // 2
-            Operator::End,                      // 3 (loop)
-            Operator::End,                      // 4 (func)
+            Operator::End,                        // 3 (loop)
+            Operator::End,                        // 4 (func)
         ];
         let cfg = Cfg::build(&body);
         assert_eq!(cfg.succs[0], vec![1]);
@@ -334,13 +358,13 @@ mod tests {
     fn if_else_control_dependence() {
         // const; if { nop } else { nop } end(if) end(func)
         let body = vec![
-            Operator::I32Const { value: 0 },  // 0
-            Operator::If { blockty: bt() },   // 1
-            Operator::Nop,                    // 2 (then)
-            Operator::Else,                   // 3
-            Operator::Nop,                    // 4 (else)
-            Operator::End,                    // 5 (if)
-            Operator::End,                    // 6 (func)
+            Operator::I32Const { value: 0 }, // 0
+            Operator::If { blockty: bt() },  // 1
+            Operator::Nop,                   // 2 (then)
+            Operator::Else,                  // 3
+            Operator::Nop,                   // 4 (else)
+            Operator::End,                   // 5 (if)
+            Operator::End,                   // 6 (func)
         ];
         let cfg = Cfg::build(&body);
         assert_eq!(cfg.matching_else[1], Some(3));
@@ -383,8 +407,8 @@ mod tests {
     fn nested_br_to_outer() {
         // block { block { br 1 } end } end end(func)
         let body = vec![
-            Operator::Block { blockty: bt() }, // 0
-            Operator::Block { blockty: bt() }, // 1
+            Operator::Block { blockty: bt() },  // 0
+            Operator::Block { blockty: bt() },  // 1
             Operator::Br { relative_depth: 1 }, // 2
             Operator::End,                      // 3 (inner)
             Operator::End,                      // 4 (outer)

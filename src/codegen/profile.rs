@@ -1,10 +1,10 @@
 //! The requested-state model for what a program slice needs to capture to run.
 
+use crate::cost::VarCost;
+use crate::slice::Slice;
 use std::collections::HashMap;
 use std::fmt::{Display, Formatter};
 use wirm::DataType;
-use crate::cost::VarCost;
-use crate::slice::Slice;
 
 /// A generated fuel slice function and the state needed to drive it.
 #[derive(Default)]
@@ -95,7 +95,7 @@ pub(crate) struct CodeGenState {
 
     // Running cost of the current basic block. Flushed (as a fuel decrement) when
     // we reach a branch, then reset to 0.
-    curr_cost: i64
+    curr_cost: i64,
 }
 impl CodeGenState {
     pub(crate) fn new_max(slice: &Slice) -> (Self, Vec<DataType>) {
@@ -107,7 +107,12 @@ impl CodeGenState {
         b.extend_results(slice.loads.iter().map(|(idx, ty)| (*idx, 0, *ty)));
         b.extend_results(slice.mem.iter().map(|(idx, ty)| (*idx, 0, *ty)));
         b.extend_results(slice.calls.iter().map(|((op, res), ty)| (*op, *res, *ty)));
-        b.extend_results(slice.call_indirects.iter().map(|((op, res), ty)| (*op, *res, *ty)));
+        b.extend_results(
+            slice
+                .call_indirects
+                .iter()
+                .map(|((op, res), ty)| (*op, *res, *ty)),
+        );
         b.extend_var_cost(&slice.var_cost);
         Self::build(b.params, invoke_for(slice))
     }
@@ -123,12 +128,21 @@ impl CodeGenState {
         for (i, p) in profile.iter().enumerate() {
             by_instr.entry(p.instr_idx).or_default().push(i);
         }
-        (Self { profile, by_instr, invoke, ..Self::default() }, used_params)
+        (
+            Self {
+                profile,
+                by_instr,
+                invoke,
+                ..Self::default()
+            },
+            used_params,
+        )
     }
 
     /// Profile params captured at `opidx`, in slot order.
     fn params_at(&self, opidx: usize) -> impl Iterator<Item = &ProfileParam> {
-        self.by_instr.get(&opidx)
+        self.by_instr
+            .get(&opidx)
             .into_iter()
             .flatten()
             .map(|&i| &self.profile[i])
@@ -196,7 +210,12 @@ struct ProfileBuilder {
 impl ProfileBuilder {
     fn push(&mut self, instr_idx: usize, ty: DataType, capture: Capture) {
         let slot = self.params.len() as u32;
-        self.params.push(ProfileParam { slot, ty, instr_idx, capture });
+        self.params.push(ProfileParam {
+            slot,
+            ty,
+            instr_idx,
+            capture,
+        });
     }
     /// Capture a specific result of the op at each `instr_idx`.
     fn extend_results(&mut self, entries: impl IntoIterator<Item = (usize, usize, DataType)>) {
@@ -210,7 +229,9 @@ impl ProfileBuilder {
         let mut sorted: Vec<&usize> = var_cost.keys().collect();
         sorted.sort();
         for opidx in sorted {
-            let VarCost { amount_ty, arg_num, .. } = &var_cost[opidx];
+            let VarCost {
+                amount_ty, arg_num, ..
+            } = &var_cost[opidx];
             self.push(*opidx, *amount_ty, Capture::Arg(*arg_num));
         }
     }

@@ -1,18 +1,18 @@
-use std::io::IsTerminal;
-use clap::Parser;
-use termcolor::{ColorChoice, StandardStream};
 use crate::config::FuelConfig;
 use crate::run::do_analysis;
+use clap::Parser;
+use std::io::IsTerminal;
+use termcolor::{ColorChoice, StandardStream};
 
-mod config;
-mod cost;
-mod run;
-mod utils;
 mod analyze;
 mod cfg;
-mod slice;
-mod reduce;
 mod codegen;
+mod config;
+mod cost;
+mod reduce;
+mod run;
+mod slice;
+mod utils;
 
 /// Conservative static taint-slicing for WebAssembly.
 ///
@@ -37,7 +37,11 @@ fn main() -> anyhow::Result<()> {
     let data = std::fs::read(&cli.app)?;
 
     // Only color when stdout is a real terminal
-    let color = if std::io::stdout().is_terminal() { ColorChoice::Auto } else { ColorChoice::Never };
+    let color = if std::io::stdout().is_terminal() {
+        ColorChoice::Auto
+    } else {
+        ColorChoice::Never
+    };
     let stdout = StandardStream::stdout(color);
     do_analysis(stdout, &data, &cli)?;
     Ok(())

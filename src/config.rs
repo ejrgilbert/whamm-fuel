@@ -1,6 +1,6 @@
+use clap::Parser;
 use std::fmt::{Display, Formatter};
 use std::str::FromStr;
-use clap::Parser;
 
 /// `whamm-fuel` instruments a Wasm application to calculate its fuel.
 #[derive(Debug, Parser)]
@@ -32,7 +32,7 @@ pub struct FuelConfig {
 #[derive(Debug, Clone)]
 pub enum CompType {
     Exact,
-    Approx
+    Approx,
 }
 impl Display for CompType {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
@@ -41,7 +41,7 @@ impl Display for CompType {
             "{}",
             match self {
                 CompType::Exact => "exact",
-                CompType::Approx => "approx"
+                CompType::Approx => "approx",
             }
         )
     }
@@ -53,7 +53,7 @@ impl FromStr for CompType {
         match s {
             "exact" => Ok(CompType::Exact),
             "approx" => Ok(CompType::Approx),
-            _ => Err(format!("Unknown comp type: {}", s))
+            _ => Err(format!("Unknown comp type: {}", s)),
         }
     }
 }

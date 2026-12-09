@@ -1,8 +1,8 @@
+use crate::codegen::{GeneratedFunc, InvokeSite};
+use indoc::formatdoc;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use indoc::formatdoc;
 use wirm::DataType;
-use crate::codegen::{GeneratedFunc, InvokeSite};
 
 const PAD: &str = "    ";
 
@@ -15,14 +15,17 @@ pub fn codegen(slice_wasm_path: &PathBuf, meta: &HashMap<u32, Vec<GeneratedFunc>
 }
 
 fn preamble(s: &mut String, slice_wasm_path: &PathBuf) {
-    s.push_str(&formatdoc!(r#"
+    s.push_str(&formatdoc!(
+        r#"
     // This is the domain-specific implementation of fuel for the host
     // if it reaches 0, it does whatever it wants to to handle it.
     use fuel;
 
     // The path to the generated program slice functions
     var gen_fuel_path: string = "{}";
-    "#, slice_wasm_path.display()));
+    "#,
+        slice_wasm_path.display()
+    ));
 }
 
 /// Generate the probes per generated function
@@ -31,12 +34,19 @@ fn probes(s: &mut String, meta: &HashMap<u32, Vec<GeneratedFunc>>) {
     fids.sort();
     for fid in fids {
         for gf in meta[fid].iter() {
-            s.push_str(&format!("\n// Requested state for (fid:{},fname:{})\n", gf.fid, gf.fname));
+            s.push_str(&format!(
+                "\n// Requested state for (fid:{},fname:{})\n",
+                gf.fid, gf.fname
+            ));
             s.push_str("{\n");
 
             // The frame vars to store the requested state
             for p in gf.profile.iter() {
-                s.push_str(&format!("{PAD}frame var {}: {};\n", fv(p.slot), ty_to_str(&p.ty)));
+                s.push_str(&format!(
+                    "{PAD}frame var {}: {};\n",
+                    fv(p.slot),
+                    ty_to_str(&p.ty)
+                ));
             }
             // The probes that capture the requested state
             for probe in capture_probes(gf).iter().chain(invoke_probes(gf).iter()) {
@@ -85,29 +95,50 @@ impl Probe {
 fn capture_probes(gf: &GeneratedFunc) -> Vec<Probe> {
     let mut by_instr: BTreeMap<usize, Vec<String>> = BTreeMap::new();
     for p in gf.profile.iter() {
-        by_instr.entry(p.instr_idx).or_default().push(format!("{} = {};", fv(p.slot), p.capture));
+        by_instr
+            .entry(p.instr_idx)
+            .or_default()
+            .push(format!("{} = {};", fv(p.slot), p.capture));
     }
-    by_instr.into_iter().map(|(instr_idx, assigns)| Probe {
-        comments: vec![],
-        spec: "wasm:opcode:*:before",
-        preds: vec![format!("fid == {}", gf.fid), format!("instr_idx == {instr_idx}")],
-        body: assigns,
-    }).collect()
+    by_instr
+        .into_iter()
+        .map(|(instr_idx, assigns)| Probe {
+            comments: vec![],
+            spec: "wasm:opcode:*:before",
+            preds: vec![
+                format!("fid == {}", gf.fid),
+                format!("instr_idx == {instr_idx}"),
+            ],
+            body: assigns,
+        })
+        .collect()
 }
 
 /// Probes that invoke the slice function and spend the computed fuel.
 fn invoke_probes(gf: &GeneratedFunc) -> Vec<Probe> {
-    let args = gf.profile.iter().map(|p| fv(p.slot)).collect::<Vec<_>>().join(", ");
+    let args = gf
+        .profile
+        .iter()
+        .map(|p| fv(p.slot))
+        .collect::<Vec<_>>()
+        .join(", ");
 
     // The fuel charge, optionally followed by resetting the frame vars for the
     // next pass (loops reuse the frame across iterations).
     let charge = |reset: bool| -> Vec<String> {
         let mut body = vec![
-            format!(r#"var cost: i64 = libcall(gen_fuel_path, "{}", ({args}));"#, gf.fname),
+            format!(
+                r#"var cost: i64 = libcall(gen_fuel_path, "{}", ({args}));"#,
+                gf.fname
+            ),
             "fuel.consume(cost);".to_string(),
         ];
         if reset {
-            body.extend(gf.profile.iter().map(|p| format!("{} = {};", fv(p.slot), zero(&p.ty))));
+            body.extend(
+                gf.profile
+                    .iter()
+                    .map(|p| format!("{} = {};", fv(p.slot), zero(&p.ty))),
+            );
         }
         body
     };
@@ -125,7 +156,10 @@ fn invoke_probes(gf: &GeneratedFunc) -> Vec<Probe> {
             let mut probes = vec![Probe {
                 comments: vec![format!("per-iteration fuel for the loop at instr {header}")],
                 spec: "wasm:opcode:loop:back_edge",
-                preds: vec![format!("fid == {}", gf.fid), format!("instr_idx == {header}")],
+                preds: vec![
+                    format!("fid == {}", gf.fid),
+                    format!("instr_idx == {header}"),
+                ],
                 body: charge(true),
             }];
             for exit in exits {
@@ -161,6 +195,6 @@ fn ty_to_str(ty: &DataType) -> &'static str {
         DataType::I64 => "i64",
         DataType::F32 => "f32",
         DataType::F64 => "f64",
-        _ => unimplemented!()
+        _ => unimplemented!(),
     }
 }

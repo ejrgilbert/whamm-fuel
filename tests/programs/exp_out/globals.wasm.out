@@ -12,7 +12,7 @@ function #0 (0 instructions in slice):
         6	  GlobalSet { global_index: 0 }
         7	  GlobalGet { global_index: 0 }
         	! >>6
-        8	- BrIf { relative_depth: 0 }
+        8	  BrIf { relative_depth: 0 }
         9	  End
         	! >>2
         10	  End
@@ -50,9 +50,6 @@ function #0 (2 instructions in slice):
 ==== FID MAPPING (min) ====
 ===========================
 0 -> 0:exact0
-    ---- Requested taken captures:
-    instr 8: taken -> @param0
-
 0 -> 1:exact0_loop_at_2
     ---- Requested taken captures:
     instr 8: taken -> @param0
