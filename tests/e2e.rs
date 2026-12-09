@@ -100,27 +100,34 @@ fn run_program(name: &str) {
     // (Re)generate the slices + scripts for this program.
     generate_slices(name).unwrap_or_else(|e| panic!("analysis failed for `{name}`: {e:?}"));
 
+    // Every variant must instrument, run, AND agree with wasmtime's own fuel metering.
+    let native = native as i64;
     let mut failures = Vec::new();
     for variant in [Variant::Min, Variant::Max] {
+        let v = variant.as_str();
         match run_variant(name, variant, &program, &fuel_wasm) {
-            Ok(computed) => println!(
-                "[e2e] {name}/{v}: slice fuel = {computed} (wasmtime native = {native})",
-                v = variant.as_str()
-            ),
-            Err(e) => {
+            Ok(computed) => {
+                let verdict = if computed == native { "OK" } else { "MISMATCH" };
                 println!(
-                    "[e2e] {name}/{v}: FAILED (expected while Whamm scoping is WIP):\n{e:?}",
-                    v = variant.as_str()
+                    "[e2e] {name}/{v}: whamm-fuel = {computed}, wasmtime = {native} [{verdict}]"
                 );
-                failures.push(format!("{name}/{}: {e}", variant.as_str()));
+                if computed != native {
+                    failures.push(format!(
+                        "{name}/{v}: whamm-fuel={computed} != wasmtime={native}"
+                    ));
+                }
+            }
+            Err(e) => {
+                println!("[e2e] {name}/{v}: SKIPPED (could not instrument/run): {e}");
+                failures.push(format!("{name}/{v}: could not instrument/run: {e}"));
             }
         }
     }
 
     assert!(
         failures.is_empty(),
-        "whamm e2e did not complete for: {}",
-        failures.join("; ")
+        "e2e failed for:\n  {}",
+        failures.join("\n  ")
     );
 }
 
@@ -176,6 +183,7 @@ fn generate_slices(name: &str) -> Result<()> {
             max: format!("{name}-max"),
             min: format!("{name}-min"),
             comp_type: Exact,
+            func_activation_cost: 1,
             op_cost: OperatorCost::default(),
         },
     )
