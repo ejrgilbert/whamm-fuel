@@ -204,7 +204,7 @@ fn flush_slices<W: WriteColor>(
             let body = &wasm
                 .functions
                 .unwrap_local(FunctionID(func.fid))
-                .expect(&format!("No local function with ID: {}", func.fid))
+                .unwrap_or_else(|_| panic!("No local function with ID: {}", func.fid))
                 .body
                 .instructions;
             let mut tabs = 0;
@@ -221,7 +221,7 @@ fn flush_slices<W: WriteColor>(
                 &slice
                     .params
                     .iter()
-                    .map(|((_, index), value)| (*index, value.clone()))
+                    .map(|((_, index), value)| (*index, *value))
                     .collect(),
                 "local.get",
                 &mut tabs,
@@ -231,7 +231,7 @@ fn flush_slices<W: WriteColor>(
                 &slice
                     .globals
                     .iter()
-                    .map(|((_, index), value)| (*index, value.clone()))
+                    .map(|((_, index), value)| (*index, *value))
                     .collect(),
                 "global.get",
                 &mut tabs,

@@ -93,7 +93,7 @@ pub fn slice_program(
         let lf = wasm
             .functions
             .unwrap_local(FunctionID(taint.fid))
-            .expect(&format!("No local function with ID: {}", taint.fid));
+            .unwrap_or_else(|_| panic!("No local function with ID: {}", taint.fid));
         let Some(Types::FuncType { params, .. }) = wasm.types.get(lf.ty_id) else {
             panic!("Should have found a function type!");
         };
@@ -153,6 +153,7 @@ fn loop_info(cfg: &Cfg, l: &LoopRegion) -> LoopInfo {
 }
 
 /// Backward slice over the region `[start, end)` of a function body, excludes nested loops.
+#[allow(clippy::too_many_arguments)]
 fn slice_region(
     result: &mut SliceResult,
     fid: u32,
@@ -170,7 +171,7 @@ fn slice_region(
         let lf = wasm
             .functions
             .unwrap_local(FunctionID(fid))
-            .expect(&format!("No local function with ID: {fid}"));
+            .unwrap_or_else(|_| panic!("No local function with ID: {fid}"));
         lf.body.instructions.get_ops().get(instr_idx).unwrap()
     };
 
@@ -185,12 +186,12 @@ fn slice_region(
     let mut included_call_indirects: HashMap<(usize, usize), DataType> = HashMap::new();
 
     // Seed the worklist from the control instructions owned by this region.
-    for i in start..end {
+    for (i, info) in instrs_info.iter().enumerate().take(end).skip(start) {
         if !region_owns(start, end, loops, i) {
             continue;
         }
-        if let OpKind::Control = instrs_info[i].kind {
-            for inp in &instrs_info[i].inputs {
+        if let OpKind::Control = info.kind {
+            for inp in &info.inputs {
                 worklist.push_back(inp.clone());
             }
             included_instrs.insert(i);
@@ -379,12 +380,12 @@ pub fn save_structure(slices: &mut [SliceResult], funcs: &[FuncState], wasm: &Mo
         let lf = wasm
             .functions
             .unwrap_local(FunctionID(func.fid))
-            .expect(&format!("No local function with ID: {}", func.fid));
+            .unwrap_or_else(|_| panic!("No local function with ID: {}", func.fid));
         let body = lf.body.instructions.get_ops();
         let cfg = Cfg::build(body);
         let enclosing = enclosing_constructs(body);
         let loops = &cfg.loops;
-        for (_k, slice) in result.slices.iter_mut() {
+        for slice in result.slices.values_mut() {
             slice.instrs_support = compute_support(slice, body, &cfg, &enclosing, loops);
         }
     }
@@ -423,9 +424,9 @@ fn compute_support(
 
     // 1. Keep unconditional control transfers in the region (conditional branches
     //    are already in `max_slice`).
-    for i in start..end {
+    for (i, op) in body.iter().enumerate().take(end).skip(start) {
         if region_owns(start, end, loops, i)
-            && (is_branching_op(&body[i]) || matches!(body[i], Operator::Return))
+            && (is_branching_op(op) || matches!(op, Operator::Return))
             && !slice.max_slice.contains(&i)
         {
             support.insert(i);
@@ -446,15 +447,16 @@ fn compute_support(
             if !region_owns(start, end, loops, opener) {
                 continue; // belongs to an outer region (e.g. the enclosing loop)
             }
-            for cand in [
+            for idx in [
                 Some(opener),
                 cfg.matching_else[opener],
                 cfg.matching_end[opener],
-            ] {
-                if let Some(idx) = cand {
-                    if region_owns(start, end, loops, idx) && !slice.max_slice.contains(&idx) {
-                        support.insert(idx);
-                    }
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if region_owns(start, end, loops, idx) && !slice.max_slice.contains(&idx) {
+                    support.insert(idx);
                 }
             }
         }

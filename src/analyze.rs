@@ -79,7 +79,7 @@ impl FuncTaint {
         let lf = wasm
             .functions
             .unwrap_local(FunctionID(*fid))
-            .expect(&format!("No local function with ID: {fid}"));
+            .unwrap_or_else(|_| panic!("No local function with ID: {fid}"));
         let Some(Types::FuncType {
             params: total_params,
             results: total_results,

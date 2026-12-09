@@ -1,20 +1,20 @@
 use crate::codegen::{GeneratedFunc, InvokeSite};
 use indoc::formatdoc;
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::Path;
 use wirm::DataType;
 
 const PAD: &str = "    ";
 
 /// Generate the Whamm instrumentation script for one slice variant (max or min).
-pub fn codegen(slice_wasm_path: &PathBuf, meta: &HashMap<u32, Vec<GeneratedFunc>>) -> String {
+pub fn codegen(slice_wasm_path: &Path, meta: &HashMap<u32, Vec<GeneratedFunc>>) -> String {
     let mut s = String::new();
     preamble(&mut s, slice_wasm_path);
     probes(&mut s, meta);
     s
 }
 
-fn preamble(s: &mut String, slice_wasm_path: &PathBuf) {
+fn preamble(s: &mut String, slice_wasm_path: &Path) {
     s.push_str(&formatdoc!(
         r#"
     // This is the domain-specific implementation of fuel for the host

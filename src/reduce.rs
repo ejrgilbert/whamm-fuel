@@ -11,11 +11,11 @@ pub(crate) fn reduce_slice(slices: &mut [SliceResult], funcs: &[FuncState], wasm
         let lf = wasm
             .functions
             .unwrap_local(FunctionID(func.fid))
-            .expect(&format!("No local function with ID: {}", func.fid));
+            .unwrap_or_else(|_| panic!("No local function with ID: {}", func.fid));
         let body = lf.body.instructions.get_ops();
         let loops = Cfg::build(body).loops;
 
-        for (_instr_idx, slice) in result.slices.iter_mut() {
+        for slice in result.slices.values_mut() {
             // Only reduce instructions this slice owns
             let start = slice.start_instr_idx;
             let end = slice.end_instr_idx;
@@ -36,11 +36,7 @@ pub(crate) fn reduce_slice(slices: &mut [SliceResult], funcs: &[FuncState], wasm
     }
 }
 
-/// Returns: (should_include, do_fuel_before)
-/// - support_opcode: whether this opcode should be included in the generated function.
-/// - do_fuel_before: whether we should compute the fuel implications at this location
-///   (before emitting this opcode).
-/// Returns (in_min_slice, need_taken)
+/// Classify an op for the minimal slice
 fn visit_op(op: &Operator) -> (bool, Option<DataType>) {
     // If this opcode is in the slice && it's a branching opcode, I want to know if the branch was taken
     let in_min_slice = is_branching_op(op) || matches!(op, Operator::If { .. } | Operator::Return);

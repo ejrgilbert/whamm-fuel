@@ -135,10 +135,10 @@ impl Cfg {
         // Dedup successors (e.g. a `br_table` with repeated targets) while keeping
         // first-seen order, then derive predecessors.
         let mut preds: Vec<Vec<NodeId>> = vec![Vec::new(); n + 1];
-        for i in 0..n {
+        for (i, succ) in succs.iter_mut().enumerate().take(n) {
             let mut seen = HashSet::new();
-            succs[i].retain(|s| seen.insert(*s));
-            for &s in &succs[i] {
+            succ.retain(|s| seen.insert(*s));
+            for &s in succ.iter() {
                 preds[s].push(i);
             }
         }

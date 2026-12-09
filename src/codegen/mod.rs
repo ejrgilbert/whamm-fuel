@@ -107,7 +107,7 @@ where
         let lf = wasm
             .functions
             .unwrap_local(FunctionID(func.fid))
-            .expect(&format!("No local function with ID: {}", func.fid));
+            .unwrap_or_else(|_| panic!("No local function with ID: {}", func.fid));
 
         let body = &lf.body.instructions;
 
@@ -132,6 +132,7 @@ where
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn gen_from_slices<'a, 'b>(
     orig_fid: u32,
     body: &[Operator<'a>],
@@ -171,6 +172,7 @@ where
     generated_funcs
 }
 
+#[allow(clippy::too_many_arguments)]
 fn gen_func<'a, 'b>(
     spec_name: &str,
     cost_map: &mut HashMap<usize, i64>,
@@ -188,8 +190,8 @@ fn gen_func<'a, 'b>(
 {
     let (mut state, used_params) = variant.requested_state(slice); // one instance of state per function!
     let fuel_ty = DataType::I64;
-    let mut new_func = FunctionBuilder::new(&used_params, &[fuel_ty.clone()]);
-    let fuel = new_func.add_local(fuel_ty.clone());
+    let mut new_func = FunctionBuilder::new(&used_params, &[fuel_ty]);
+    let fuel = new_func.add_local(fuel_ty);
 
     // Wrap the function with a block/end to simplify handling of branching from a function
     // (through br depth rather than return opcode)

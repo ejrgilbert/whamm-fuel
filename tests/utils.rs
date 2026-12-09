@@ -14,7 +14,7 @@ const BASE_IN: &str = "tests/programs/";
 const BASE_OUT: &str = "output/tests/";
 const BASE_EXP: &str = "tests/programs/exp_out";
 
-type FID = u32;
+type Fid = u32;
 enum SliceType {
     Max,
     Min,
@@ -31,7 +31,7 @@ impl Display for SliceType {
 #[derive(Default)]
 pub struct Test {
     name: &'static str,
-    expected: HashMap<FID, TestCase>,
+    expected: HashMap<Fid, TestCase>,
 }
 impl Test {
     pub fn new(name: &'static str) -> Self {
@@ -40,7 +40,7 @@ impl Test {
             ..Default::default()
         }
     }
-    pub fn add_base_case(&mut self, fid: FID, base_max: Exp, base_min: Exp) {
+    pub fn add_base_case(&mut self, fid: Fid, base_max: Exp, base_min: Exp) {
         self.expected.insert(
             fid,
             TestCase::new(
@@ -51,7 +51,7 @@ impl Test {
     }
     pub fn add_case_with_loops(
         &mut self,
-        fid: FID,
+        fid: Fid,
         base_max: Exp,
         loops_max: Vec<(LoopIdx, Exp)>,
         base_min: Exp,
@@ -84,6 +84,7 @@ impl Exp {
             approx_on_false: -1,
         }
     }
+    #[allow(dead_code)] // kept for when approx fuel lands
     pub fn new(
         exact_on_true: Cost,
         exact_on_false: Cost,
@@ -216,7 +217,7 @@ fn run_wasm(slice_ty: SliceType, test: &Test, engine: &Engine, wasm: Module) -> 
                     base_true,
                     gen_true,
                     &func_ty,
-                    &engine,
+                    engine,
                     &wasm,
                 )?;
                 test_run(
@@ -225,7 +226,7 @@ fn run_wasm(slice_ty: SliceType, test: &Test, engine: &Engine, wasm: Module) -> 
                     base_false,
                     gen_false,
                     &func_ty,
-                    &engine,
+                    engine,
                     &wasm,
                 )?;
             }
@@ -238,7 +239,7 @@ fn run_wasm(slice_ty: SliceType, test: &Test, engine: &Engine, wasm: Module) -> 
         let exp_count_min = case.for_min.loops.len();
         assert_eq!(exp_count_max, exp_count_min);
         if exp_count_max > 0 {
-            assert_eq!(exp_count_max, *checked_loops_per_func.get(&fid).unwrap());
+            assert_eq!(exp_count_max, *checked_loops_per_func.get(fid).unwrap());
         }
     }
     Ok(())
@@ -266,10 +267,10 @@ fn test_run(
     for dt in func_ty.params() {
         args.push(gen_val(dt));
     }
-    func.call(&mut store, &mut args, &mut results)?;
+    func.call(&mut store, &args, &mut results)?;
 
     // to check the fuel amount:
-    let Some(Val::I64(actual_fuel)) = results.get(0) else {
+    let Some(Val::I64(actual_fuel)) = results.first() else {
         Err(anyhow::anyhow!("expected fuel to be an i64"))?
     };
     assert_eq!(
@@ -326,17 +327,16 @@ fn get_func_metadata(s: &str) -> Option<(CompType, u32, Option<usize>)> {
     // Determine the type prefix
     let (ctype, rest) = if let Some(stripped) = s.strip_prefix("exact") {
         (Exact, stripped)
-    } else if let Some(stripped) = s.strip_prefix("approx") {
-        (Approx, stripped)
     } else {
-        return None; // Unknown prefix
+        let stripped = s.strip_prefix("approx")?; // unknown prefix -> None
+        (Approx, stripped)
     };
 
     // Split on "_loop_at_" if it exists
     let parts: Vec<&str> = rest.split("_loop_at_").collect();
 
     // Parse the u32 immediately following the prefix
-    let number = parts.get(0)?.parse::<u32>().ok()?;
+    let number = parts.first()?.parse::<u32>().ok()?;
 
     // Parse the optional loop number
     let loop_num = if parts.len() > 1 {
