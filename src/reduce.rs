@@ -1,5 +1,4 @@
 use crate::analyze::FuncState;
-use crate::cfg::{region_owns, Cfg};
 use crate::slice::SliceResult;
 use crate::utils::is_branching_op;
 use wirm::ir::id::FunctionID;
@@ -13,19 +12,12 @@ pub(crate) fn reduce_slice(slices: &mut [SliceResult], funcs: &[FuncState], wasm
             .unwrap_local(FunctionID(func.fid))
             .unwrap_or_else(|_| panic!("No local function with ID: {}", func.fid));
         let body = lf.body.instructions.get_ops();
-        let loops = Cfg::build(body).loops;
 
         for slice in result.slices.values_mut() {
-            // Only reduce instructions this slice owns
-            let start = slice.start_instr_idx;
-            let end = slice.end_instr_idx;
-            for (i, op) in body.iter().enumerate() {
-                if !region_owns(start, end, &loops, i) {
-                    continue;
-                }
-                let in_support = slice.instrs_support.contains(&i);
-                let (in_min_slice, need_taken) = visit_op(op);
-                if in_min_slice && !in_support {
+            // Reduce the max slice into the min slice
+            for &i in &slice.max_slice {
+                let (in_min_slice, need_taken) = visit_op(&body[i]);
+                if in_min_slice {
                     slice.min_slice.insert(i);
                 }
                 if let Some(dt) = need_taken {
