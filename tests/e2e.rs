@@ -14,9 +14,7 @@ use std::sync::OnceLock;
 use anyhow::{anyhow, Context, Result};
 use termcolor::{ColorSpec, WriteColor};
 
-use whamm_fuel::config::CompType::Exact;
 use whamm_fuel::config::FuelConfig;
-use whamm_fuel::cost::OperatorCost;
 use whamm_fuel::run::do_analysis;
 
 use whamm::api::instrument::{instrument_with_rewriting, UserLibs};
@@ -182,10 +180,7 @@ fn generate_slices(name: &str) -> Result<()> {
             out_path: BASE_OUT.parse()?,
             max: format!("{name}-max"),
             min: format!("{name}-min"),
-            comp_type: Exact,
-            func_activation_cost: 1,
-            mem_init_cost: 16385,
-            op_cost: OperatorCost::default(),
+            ..Default::default()
         },
     )
 }

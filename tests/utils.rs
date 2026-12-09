@@ -7,7 +7,6 @@ use wasmtime::{Engine, ExternType, FuncType, Instance, Linker, Module, Store, Va
 use wasmtime_wasi::WasiCtx;
 use whamm_fuel::config::CompType::{Approx, Exact};
 use whamm_fuel::config::{CompType, FuelConfig};
-use whamm_fuel::cost::OperatorCost;
 use whamm_fuel::run::do_analysis;
 
 const BASE_IN: &str = "tests/programs/";
@@ -147,10 +146,7 @@ fn run_test_internal(test: &Test) -> anyhow::Result<()> {
             out_path: BASE_OUT.parse()?,
             max: out_max.clone(),
             min: out_min.clone(),
-            comp_type: Exact,
-            func_activation_cost: 1,
-            mem_init_cost: 16385,
-            op_cost: OperatorCost::default(),
+            ..Default::default()
         },
     )?;
 

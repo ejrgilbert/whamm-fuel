@@ -2,6 +2,9 @@ use clap::Parser;
 use std::fmt::{Display, Formatter};
 use std::str::FromStr;
 
+pub const DEFAULT_FUNC_ACTIVATION_COST: i64 = 1;
+pub const DEFAULT_MEM_INIT_COST: i64 = 16385;
+
 /// `whamm-fuel` instruments a Wasm application to calculate its fuel.
 #[derive(Debug, Parser)]
 #[clap(author, version, about, long_about = None)]
@@ -24,22 +27,42 @@ pub struct FuelConfig {
     #[arg(short, long, value_parser)]
     pub comp_type: CompType,
     /// Fuel charged once per function ACTIVATION, independent of the function's body.
-    #[arg(long, value_parser, default_value_t = 1)]
+    #[arg(long, value_parser, default_value_t = DEFAULT_FUNC_ACTIVATION_COST)]
     pub func_activation_cost: i64,
     /// Fuel charged ONCE at instantiation when the module has any active data segment.
     /// This is a flat cost independent of memory/data size.
-    #[arg(long, value_parser, default_value_t = 16385)]
+    #[arg(long, value_parser, default_value_t = DEFAULT_MEM_INIT_COST)]
     pub mem_init_cost: i64,
     /// The per-operator fuel cost model. Not exposed on the CLI; programmatic
     /// callers can override it, otherwise the preset default is used.
     #[clap(skip)]
     pub op_cost: crate::cost::OperatorCost,
 }
+impl Default for FuelConfig {
+    fn default() -> Self {
+        Self {
+            app: std::path::PathBuf::new(),
+            fuel: 0,
+            out_path: "./".into(),
+            max: "output-max".into(),
+            min: "output-min".into(),
+            comp_type: CompType::default(),
+            func_activation_cost: DEFAULT_FUNC_ACTIVATION_COST,
+            mem_init_cost: DEFAULT_MEM_INIT_COST,
+            op_cost: crate::cost::OperatorCost::default(),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub enum CompType {
     Exact,
     Approx,
+}
+impl Default for CompType {
+    fn default() -> Self {
+        Self::Exact
+    }
 }
 impl Display for CompType {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
