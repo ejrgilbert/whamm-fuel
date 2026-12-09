@@ -32,32 +32,32 @@ function #2 (0 instructions in slice):
 ==== FID MAPPING (max) ====
 ===========================
 0 -> 0:exact0
-    ---- Requested VAR_COST (surcharge amount):
-    3: arg2@param0
+    ---- Requested operand captures:
+    instr 3: arg2 -> @param0
 
 1 -> 1:exact1
-    ---- Requested VAR_COST (surcharge amount):
-    3: arg2@param0
+    ---- Requested operand captures:
+    instr 3: arg2 -> @param0
 
 2 -> 2:exact2
-    ---- Requested VAR_COST (surcharge amount):
-    3: arg2@param0
+    ---- Requested operand captures:
+    instr 3: arg2 -> @param0
 
 
 ===========================
 ==== FID MAPPING (min) ====
 ===========================
 0 -> 0:exact0
-    ---- Requested VAR_COST (surcharge amount):
-    3: arg2@param0
+    ---- Requested operand captures:
+    instr 3: arg2 -> @param0
 
 1 -> 1:exact1
-    ---- Requested VAR_COST (surcharge amount):
-    3: arg2@param0
+    ---- Requested operand captures:
+    instr 3: arg2 -> @param0
 
 2 -> 2:exact2
-    ---- Requested VAR_COST (surcharge amount):
-    3: arg2@param0
+    ---- Requested operand captures:
+    instr 3: arg2 -> @param0
 
 
 ====================

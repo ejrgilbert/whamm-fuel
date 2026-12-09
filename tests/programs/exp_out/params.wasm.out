@@ -186,21 +186,21 @@ function #6 (0 instructions in slice):
 ==== FID MAPPING (max) ====
 ===========================
 0 -> 0:exact0
-    ---- Requested LOCAL.GET (for a param):
-    2 is @param0
+    ---- Requested result captures:
+    instr 2: res0 -> @param0
 
 1 -> 1:exact1
-    ---- Requested LOCAL.GET (for a param):
-    3 is @param0
-    7 is @param1
+    ---- Requested result captures:
+    instr 3: res0 -> @param0
+    instr 7: res0 -> @param1
 
 2 -> 2:exact2
-    ---- Requested LOCAL.GET (for a param):
-    3 is @param0
+    ---- Requested result captures:
+    instr 3: res0 -> @param0
 
 3 -> 3:exact3
-    ---- Requested LOCAL.GET (for a param):
-    0 is @param0
+    ---- Requested result captures:
+    instr 0: res0 -> @param0
 
 4 -> 4:exact4
 5 -> 5:exact5
@@ -210,21 +210,21 @@ function #6 (0 instructions in slice):
 ==== FID MAPPING (min) ====
 ===========================
 0 -> 0:exact0
-    ---- Requested TAKEN (for a branch):
-    5 is @param0
+    ---- Requested taken captures:
+    instr 5: taken -> @param0
 
 1 -> 1:exact1
-    ---- Requested TAKEN (for a branch):
-    6 is @param0
-    10 is @param1
+    ---- Requested taken captures:
+    instr 6: taken -> @param0
+    instr 10: taken -> @param1
 
 2 -> 2:exact2
-    ---- Requested TAKEN (for a branch):
-    4 is @param0
+    ---- Requested taken captures:
+    instr 4: taken -> @param0
 
 3 -> 3:exact3
-    ---- Requested TAKEN (for a branch):
-    3 is @param0
+    ---- Requested taken captures:
+    instr 3: taken -> @param0
 
 4 -> 4:exact4
 5 -> 5:exact5

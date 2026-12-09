@@ -1,16 +1,16 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use clap::Parser;
-use crate::codegen::{GeneratedFunc, ReqState, StackVal, StateType};
 use indoc::formatdoc;
 use wirm::DataType;
-use crate::config::SliceType;
+use crate::codegen::{GeneratedFunc, InvokeSite};
 
-pub fn codegen(slice_wasm_path: &PathBuf, slice_type: SliceType, meta: &HashMap<u32, Vec<GeneratedFunc>>) -> String {
+const PAD: &str = "    ";
+
+/// Generate the Whamm instrumentation script for one slice variant (max or min).
+pub fn codegen(slice_wasm_path: &PathBuf, meta: &HashMap<u32, Vec<GeneratedFunc>>) -> String {
     let mut s = String::new();
     preamble(&mut s, slice_wasm_path);
-    probes(&mut s, &slice_type, meta);
-
+    probes(&mut s, meta);
     s
 }
 
@@ -25,169 +25,131 @@ fn preamble(s: &mut String, slice_wasm_path: &PathBuf) {
     "#, slice_wasm_path.display()));
 }
 
-fn probes(s: &mut String, slice_type: &SliceType, meta: &HashMap<u32, Vec<GeneratedFunc>>) {
+/// Generate the probes per generated function
+fn probes(s: &mut String, meta: &HashMap<u32, Vec<GeneratedFunc>>) {
+    let mut fids: Vec<&u32> = meta.keys().collect();
+    fids.sort();
+    for fid in fids {
+        for gf in meta[fid].iter() {
+            s.push_str(&format!("\n// Requested state for (fid:{},fname:{})\n", gf.fid, gf.fname));
+            s.push_str("{\n");
 
-    let mut sorted: Vec<&u32> = meta.keys().collect();
-    sorted.sort();
-    for fid in sorted.iter() {
-        let gen_funcs = &meta[*fid];
-        for GeneratedFunc {
-            fid,
-            fname,
-            req_state: all_req_state
-        } in gen_funcs.iter() {
-            s.push_str(&formatdoc!(r#"
+            // The frame vars to store the requested state
+            for p in gf.profile.iter() {
+                s.push_str(&format!("{PAD}frame var {}: {};\n", fv(p.slot), ty_to_str(&p.ty)));
+            }
+            // The probes that capture the requested state
+            for probe in capture_probes(gf).iter().chain(invoke_probes(gf).iter()) {
+                s.push('\n');
+                s.push_str(&probe.render(1));
+            }
 
-            // Requested state for (fid:{fid},fname:{fname})
-            "#));
-            s.push_str("{");
-            instr_for_slice(s, slice_type, *fid, fname, all_req_state);
-            s.push_str("\n}\n");
+            s.push_str("}\n");
         }
     }
 }
 
-fn instr_for_slice(s: &mut String, slice_type: &SliceType, fid: u32, fname: &str, all_req_state: &HashMap<StateType, HashMap<usize, ReqState>>) {
-    let mut store = FrameStorage::default();
-    let mut probe_decls = String::new();
-    for (state_type, req_state) in all_req_state
-        .iter()
-        .filter(|(state_type, _)| useful_for_slice_type(state_type, slice_type))
-    {
-        let mut sorted: Vec<&usize> = req_state.keys().collect();
-        sorted.sort();
-        for instr_idx in sorted {
-            let ReqState { req_state} = &req_state[instr_idx];
-            // TODO: this is bad...it's just hacked together to pull `Taken`
-            if matches!(state_type, StateType::Taken) {
-                assert_eq!(1, req_state.len());
-            }
-
-            for val in req_state.iter() {
-                let id = match val {
-                    StackVal::Arg { gen_param_id, .. } => {
-                        // TODO: we need to actually track what the type is!
-                        store.alloc(*gen_param_id, DataType::I32)
-                    }
-                    StackVal::Res { gen_param_id, .. } => {
-                        // TODO: we need to actually track what the type is!
-                        store.alloc(*gen_param_id, DataType::I32)
-                    }
-                };
-
-                let var_name = store.name_of(id);
-                probe_decls.push_str(&formatdoc!(r#"
-                wasm:opcode:*:before /
-                    fid == {fid} &&
-                    instr_idx == {instr_idx}
-                / {{
-                    {var_name} = taken;
-                }}
-                "#));
-            }
-        }
-    }
-
-    let frame_decls = store.flush_decls();
-    s.push('\n');
-    s.push('\n');
-    s.push_str(&indent(&frame_decls, 4));
-    s.push('\n');
-    s.push_str(&indent(&probe_decls, 4));
-    s.push('\n');
-
-    // TODO: handle loops
-    s.push_str(&indent(
-        &formatdoc!(r#"
-        wasm:func:exit /
-            fid == {fid}
-        / {{
-            var cost: i64 = libcall(gen_fuel_path, {fname}, {});
-            fuel.consume(cost);
-        }}
-    "#, store.flush_params()),
-        4,
-    ));
-    s.push('\n');
+struct Probe {
+    comments: Vec<String>,
+    spec: &'static str,
+    preds: Vec<String>,
+    body: Vec<String>,
 }
-
-fn indent(s: &str, spaces: usize) -> String {
-    let prefix = " ".repeat(spaces);
-    s.lines()
-        .map(|line| format!("{prefix}{line}\n"))
-        .collect()
-}
-
-fn useful_for_slice_type(state_type: &StateType, slice_type: &SliceType) -> bool {
-    match state_type {
-        StateType::Taken => matches!(slice_type, SliceType::Min),
-        StateType::Param |
-        StateType::Global |
-        StateType::Load |
-        StateType::Memory |
-        StateType::Call |
-        StateType::CallIndirect => matches!(slice_type, SliceType::Max),
-        StateType::VarCost => true
-    }
-}
-
-#[derive(Default)]
-struct FrameStorage {
-    // TODO: make this easier to manage by tracking param slots more procedurally
-    // TODO: Make this easier by also tracking DataTypes!
-    // name of the frame var to the index in the callback parameters
-    slot_to_var: HashMap<u32, FrameVar>,
-    curr_id: FrameVarId
-}
-impl FrameStorage {
-    fn alloc(&mut self, slot: u32, ty: DataType) -> FrameVarId {
-        let id = self.curr_id;
-        self.curr_id += 1;
-        self.slot_to_var.insert(
-            slot,
-            FrameVar {
-                id,
-                ty
-            }
-        );
-
-        id
-    }
-    fn flush_decls(&self) -> String {
+impl Probe {
+    fn render(&self, depth: usize) -> String {
+        let pad = PAD.repeat(depth);
+        let inner = PAD.repeat(depth + 1);
         let mut s = String::new();
-
-        let mut sorted: Vec<_> = self.slot_to_var.iter().collect();
-        sorted.sort_by_key(|(_, var)| var.id);
-
-        for (_, FrameVar { id, ty }) in sorted {
-            s.push_str(&formatdoc!(r#"
-            frame var {}: {};
-            "#, self.name_of(*id), ty_to_str(ty)));
+        // render the commends
+        for c in &self.comments {
+            s.push_str(&format!("{pad}// {c}\n"));
         }
-
+        // render the probe spec
+        s.push_str(&format!("{pad}{} /\n", self.spec));
+        // render the predicate
+        for (i, pred) in self.preds.iter().enumerate() {
+            let sep = if i + 1 < self.preds.len() { " &&" } else { "" };
+            s.push_str(&format!("{inner}{pred}{sep}\n"));
+        }
+        s.push_str(&format!("{pad}/ {{\n"));
+        // render the body
+        for line in &self.body {
+            s.push_str(&format!("{inner}{line}\n"));
+        }
+        s.push_str(&format!("{pad}}}\n"));
         s
     }
-    fn flush_params(&self) -> String {
-        let mut s = "(".to_string();
+}
 
-        let mut sorted: Vec<_> = self.slot_to_var.iter().collect();
-        sorted.sort_by_key(|(_, var)| var.id);
+/// Probes that capture state in frame vars.
+fn capture_probes(gf: &GeneratedFunc) -> Vec<Probe> {
+    let mut by_instr: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    for p in gf.profile.iter() {
+        by_instr.entry(p.instr_idx).or_default().push(format!("{} = {};", fv(p.slot), p.capture));
+    }
+    by_instr.into_iter().map(|(instr_idx, assigns)| Probe {
+        comments: vec![],
+        spec: "wasm:opcode:*:before",
+        preds: vec![format!("fid == {}", gf.fid), format!("instr_idx == {instr_idx}")],
+        body: assigns,
+    }).collect()
+}
 
-        let mut first = true;
-        for (_, FrameVar { id, ty }) in sorted {
-            if !first {
-                s.push_str(", ");
+/// Probes that invoke the slice function and spend the computed fuel.
+fn invoke_probes(gf: &GeneratedFunc) -> Vec<Probe> {
+    let args = gf.profile.iter().map(|p| fv(p.slot)).collect::<Vec<_>>().join(", ");
+
+    // The fuel charge, optionally followed by resetting the frame vars for the
+    // next pass (loops reuse the frame across iterations).
+    let charge = |reset: bool| -> Vec<String> {
+        let mut body = vec![
+            format!(r#"var cost: i64 = libcall(gen_fuel_path, "{}", ({args}));"#, gf.fname),
+            "fuel.consume(cost);".to_string(),
+        ];
+        if reset {
+            body.extend(gf.profile.iter().map(|p| format!("{} = {};", fv(p.slot), zero(&p.ty))));
+        }
+        body
+    };
+
+    match &gf.invoke {
+        InvokeSite::FuncExit => vec![Probe {
+            comments: vec![],
+            spec: "wasm:func:exit",
+            preds: vec![format!("fid == {}", gf.fid)],
+            body: charge(false),
+        }],
+        InvokeSite::Loop { header, exits } => {
+            // A loop slice models one iteration: the back-edge event charges each
+            // iteration that loops; the exiting iteration is flushed at its exit(s).
+            let mut probes = vec![Probe {
+                comments: vec![format!("per-iteration fuel for the loop at instr {header}")],
+                spec: "wasm:opcode:loop:back_edge",
+                preds: vec![format!("fid == {}", gf.fid), format!("instr_idx == {header}")],
+                body: charge(true),
+            }];
+            for exit in exits {
+                probes.push(Probe {
+                    comments: vec!["final (exiting) iteration flush".to_string()],
+                    spec: "wasm:opcode:*:before",
+                    preds: vec![format!("fid == {}", gf.fid), format!("instr_idx == {exit}")],
+                    body: charge(true),
+                });
             }
-            first = false;
-
-            s.push_str(&self.name_of(*id));
+            probes
         }
-        s.push(')');
-
-        s
     }
-    fn name_of(&self, id: FrameVarId) -> String {
-        format!("fv{}", id)
+}
+
+fn fv(slot: u32) -> String {
+    format!("fv{slot}")
+}
+
+/// The reset literal for a frame var of this type.
+fn zero(ty: &DataType) -> &'static str {
+    match ty {
+        DataType::F32 | DataType::F64 => "0.0",
+        _ => "0",
     }
 }
 
@@ -201,10 +163,4 @@ fn ty_to_str(ty: &DataType) -> &'static str {
         DataType::F64 => "f64",
         _ => unimplemented!()
     }
-}
-
-type FrameVarId = usize;
-struct FrameVar {
-    id: FrameVarId,
-    ty: DataType
 }

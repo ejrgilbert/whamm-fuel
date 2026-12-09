@@ -1,6 +1,4 @@
-use std::collections::HashMap;
-use std::fmt::Debug;
-use std::hash::Hash;
+use std::collections::{BTreeSet, HashMap};
 use std::{fs, io};
 use std::iter::zip;
 use std::path::PathBuf;
@@ -9,10 +7,9 @@ use termcolor::{Color, ColorSpec, WriteColor};
 use wirm::ir::id::FunctionID;
 use wirm::{DataType, Module};
 use crate::analyze::{analyze, FuncState};
-use crate::codegen::{CodeGenResult, GeneratedFunc, ReqState, StateType};
-use crate::codegen::max::codegen_max;
-use crate::codegen::min::codegen_min;
-use crate::config::{FuelConfig, SliceType};
+use crate::codegen::{CodeGenResult, GeneratedFunc, ProfileParam};
+use crate::codegen::{codegen_max, codegen_min};
+use crate::config::FuelConfig;
 use crate::reduce::reduce_slice;
 use crate::slice::{save_structure, slice_program, SliceResult};
 
@@ -58,12 +55,12 @@ pub fn do_analysis<W: WriteColor>(mut out: W, wasm_bytes: &[u8], cfg: &FuelConfi
     // Generate the whamm scripts
     let mut max_whamm_path = cfg.out_path.clone();
     max_whamm_path.push(format!("{}.mm", cfg.max));
-    let max_whamm = crate::codegen::whamm::codegen(&max_wasm_path, SliceType::Max, &func_map_max);
+    let max_whamm = crate::codegen::whamm::codegen(&max_wasm_path, &func_map_max);
     fs::write(max_whamm_path, max_whamm)?;
 
     let mut min_whamm_path = cfg.out_path.clone();
     min_whamm_path.push(format!("{}.mm", cfg.min));
-    let min_whamm = crate::codegen::whamm::codegen(&min_wasm_path, SliceType::Min, &func_map_min);
+    let min_whamm = crate::codegen::whamm::codegen(&min_wasm_path, &func_map_min);
     fs::write(min_whamm_path, min_whamm)?;
     Ok(())
 }
@@ -98,52 +95,33 @@ fn flush_fid_mapping<W: WriteColor>(mut out: W, sty: &str, fid_map: &HashMap<u32
         for GeneratedFunc {
             fid: new_fid,
             fname,
-            req_state
+            profile,
+            ..
         } in fid_map.get(*fid).unwrap().iter() {
-            let mut tabs = 0;
             write!(out, "{fid} -> ")?;
             print_fid(&mut out, &format!("{new_fid}:{fname}"));
 
-            tabs += 1;
-            print_params_for_state_req(&mut out, tabs, "LOCAL.GET (for a param)", req_state.get(&StateType::Param).unwrap())?;
-            print_params_for_state_req(&mut out, tabs, "GLOBAL.GET", req_state.get(&StateType::Global).unwrap())?;
-            print_params_for_state_req(&mut out, tabs, "LOADS", req_state.get(&StateType::Load).unwrap())?;
-            print_params_for_state_req(&mut out, tabs, "MEMORY (size/grow)", req_state.get(&StateType::Memory).unwrap())?;
-            print_call_params_for_state_req(&mut out, tabs, "CALLS", req_state.get(&StateType::Call).unwrap())?;
-            print_call_params_for_state_req(&mut out, tabs, "CALL_INDIRECTS", req_state.get(&StateType::CallIndirect).unwrap())?;
-            print_params_for_state_req(&mut out, tabs, "TAKEN (for a branch)", req_state.get(&StateType::Taken).unwrap())?;
-            print_call_params_for_state_req(&mut out, tabs, "VAR_COST (surcharge amount)", req_state.get(&StateType::VarCost).unwrap())?;
+            // One section per capture category present (sorted, deduped).
+            let categories: BTreeSet<&str> = profile.iter().map(|p| p.capture.category()).collect();
+            for category in categories {
+                print_profile_section(&mut out, 1, category, profile)?;
+            }
 
             writeln!(out, )?;
         }
-
     }
     Ok(())
 }
 
-fn print_params_for_state_req<T: Debug + Ord + Hash, W: WriteColor>(mut out: W, tabs: i32, name: &str, map: &HashMap<T, ReqState>) -> io::Result<()> {
-    if !map.is_empty() {
-        writeln!(out, )?;
-        writeln!(out, "{}---- Requested {name}:", tab(tabs))?;
-        let mut sorted: Vec<&T> = map.keys().collect();
-        sorted.sort();
-        for orig in sorted.iter() {
-            let reqs = map.get(*orig).unwrap().req_state.first().unwrap();
-            writeln!(out, "{}{:?} is @param{}", tab(tabs), orig, reqs.gen_param_id())?;
-        }
+fn print_profile_section<W: WriteColor>(mut out: W, tabs: i32, category: &str, profile: &[ProfileParam]) -> io::Result<()> {
+    let entries: Vec<&ProfileParam> = profile.iter().filter(|p| p.capture.category() == category).collect();
+    if entries.is_empty() {
+        return Ok(());
     }
-    Ok(())
-}
-fn print_call_params_for_state_req<W: WriteColor>(mut out: W, tabs: i32, name: &str, map: &HashMap<usize, ReqState>) -> io::Result<()> {
-    if !map.is_empty() {
-        writeln!(out, )?;
-        writeln!(out, "{}---- Requested {name}:", tab(tabs))?;
-        let mut sorted: Vec<&usize> = map.keys().collect();
-        sorted.sort();
-        for orig in sorted.iter() {
-            let reqs = map.get(*orig).unwrap();
-            writeln!(out, "{}{orig}: {reqs}", tab(tabs))?;
-        }
+    writeln!(out, )?;
+    writeln!(out, "{}---- Requested {category}:", tab(tabs))?;
+    for p in entries {
+        writeln!(out, "{}instr {}: {} -> @param{}", tab(tabs), p.instr_idx, p.capture, p.slot)?;
     }
     Ok(())
 }

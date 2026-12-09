@@ -67,6 +67,18 @@ pub struct Slice {
 
     /// variable-cost op instruction indices kept in this region
     pub(crate) var_cost: HashMap<usize, VarCost>,
+
+    /// The loop info if this is a loop slice.
+    pub(crate) loop_info: Option<LoopInfo>,
+}
+
+/// Where to charge fuel in the loop
+#[derive(Debug, Clone)]
+pub struct LoopInfo {
+    /// The `loop` header instruction
+    pub header: usize,
+    /// Where to charge the loop when it could exit
+    pub exits: Vec<usize>,
 }
 
 pub fn slice_program(func_taints: &[FuncState], op_cost: &OperatorCost, wasm: &Module) -> Vec<SliceResult> {
@@ -83,19 +95,30 @@ pub fn slice_program(func_taints: &[FuncState], op_cost: &OperatorCost, wasm: &M
         let mut result = SliceResult::new(taint.fid, taint.total_params);
         // The whole function body is one region; each loop body is an additional
         // region (generating its own function that models a single iteration).
-        slice_region(&mut result, taint.fid, String::new(), 0, body.len(), &taint.instrs, params, loops, op_cost, wasm);
+        slice_region(&mut result, taint.fid, String::new(), 0, body.len(), &taint.instrs, params, loops, op_cost, wasm, None);
         for l in loops {
             // the loop body is `header + 1 .. end`
-            slice_region(&mut result, taint.fid, format!("_loop_at_{}", l.header), l.header + 1, l.end, &taint.instrs, params, loops, op_cost, wasm);
+            slice_region(&mut result, taint.fid, format!("_loop_at_{}", l.header), l.header + 1, l.end, &taint.instrs, params, loops, op_cost, wasm, Some(loop_info(&cfg, l)));
         }
         results.push(result);
     }
     results
 }
 
+fn loop_info(cfg: &Cfg, l: &LoopRegion) -> LoopInfo {
+    let mut exits = Vec::new();
+    for i in (l.header + 1)..=l.end {
+        // find the exit points of a loop body
+        if cfg.succs[i].iter().any(|&s| s > l.end) {
+            exits.push(i);
+        }
+    }
+    LoopInfo { header: l.header, exits }
+}
+
 /// Backward slice over the region `[start, end)` of a function body, excludes nested loops.
 fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: usize, end: usize,
-                instrs_info: &[InstrInfo], func_params: &[DataType], loops: &[LoopRegion], op_cost: &OperatorCost, wasm: &Module) {
+                instrs_info: &[InstrInfo], func_params: &[DataType], loops: &[LoopRegion], op_cost: &OperatorCost, wasm: &Module, loop_info: Option<LoopInfo>) {
     let op_at = |instr_idx: usize| -> &Operator {
         let lf = wasm.functions.unwrap_local(FunctionID(fid)).expect(&format!("No local function with ID: {fid}"));
         lf.body.instructions.get_ops().get(instr_idx).unwrap()
@@ -266,6 +289,7 @@ fn slice_region(result: &mut SliceResult, fid: u32, spec_name: String, start: us
             calls: included_calls,
             call_indirects: included_call_indirects,
             var_cost: included_var_cost,
+            loop_info,
             ..Default::default()
         }
     );

@@ -42,20 +42,20 @@ function #0 (2 instructions in slice):
 ===========================
 0 -> 0:exact0
 0 -> 1:exact0_loop_at_2
-    ---- Requested GLOBAL.GET:
-    7 is @param0
+    ---- Requested result captures:
+    instr 7: res0 -> @param0
 
 
 ===========================
 ==== FID MAPPING (min) ====
 ===========================
 0 -> 0:exact0
-    ---- Requested TAKEN (for a branch):
-    8 is @param0
+    ---- Requested taken captures:
+    instr 8: taken -> @param0
 
 0 -> 1:exact0_loop_at_2
-    ---- Requested TAKEN (for a branch):
-    8 is @param0
+    ---- Requested taken captures:
+    instr 8: taken -> @param0
 
 
 ====================

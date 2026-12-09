@@ -40,30 +40,30 @@ function #1 (3 instructions in slice):
 ==== FID MAPPING (max) ====
 ===========================
 0 -> 0:exact0
-    ---- Requested MEMORY (size/grow):
-    1 is @param0
+    ---- Requested result captures:
+    instr 1: res0 -> @param0
 
 1 -> 1:exact1
-    ---- Requested MEMORY (size/grow):
-    2 is @param0
+    ---- Requested operand captures:
+    instr 2: arg0 -> @param1
 
-    ---- Requested VAR_COST (surcharge amount):
-    2: arg0@param1
+    ---- Requested result captures:
+    instr 2: res0 -> @param0
 
 
 ===========================
 ==== FID MAPPING (min) ====
 ===========================
 0 -> 0:exact0
-    ---- Requested TAKEN (for a branch):
-    2 is @param0
+    ---- Requested taken captures:
+    instr 2: taken -> @param0
 
 1 -> 1:exact1
-    ---- Requested TAKEN (for a branch):
-    3 is @param0
+    ---- Requested operand captures:
+    instr 2: arg0 -> @param1
 
-    ---- Requested VAR_COST (surcharge amount):
-    2: arg0@param1
+    ---- Requested taken captures:
+    instr 3: taken -> @param0
 
 
 ====================

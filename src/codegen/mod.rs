@@ -1,26 +1,54 @@
 use std::collections::HashMap;
-use std::fmt::{Display, Formatter};
-use std::hash::Hash;
 use wirm::{DataType, Module, Opcode};
 use wirm::ir::function::FunctionBuilder;
 use wirm::ir::id::{FunctionID, LocalID};
 use wirm::ir::types::BlockType;
 use wirm::module_builder::AddLocal;
 use wirm::wasmparser::Operator;
+use wirm::opcode::Inject;
 use crate::analyze::FuncState;
 use crate::config::CompType;
-use crate::cost::{variable_surcharge, OperatorCost, VarCost};
+use crate::cost::{variable_surcharge, OperatorCost};
 use crate::slice::{Slice, SliceResult};
 use crate::utils::is_branching_op;
 
-pub(crate) mod max;
-pub(crate) mod min;
+mod profile;
 pub(crate) mod whamm;
 
-pub fn codegen<'a, 'b>(ty: &CompType, slices: &mut [SliceResult],
-                       new_state: fn(&Slice) -> (CodeGenState, Vec<DataType>),
-                       in_slice: fn(usize, &Slice) -> bool,
-                       gen_op: fn(usize, &Operator<'a>, &LocalID, &CodeGenState, &mut FunctionBuilder<'b>),
+pub use profile::{GeneratedFunc, InvokeSite, ProfileParam};
+pub(crate) use profile::{CodeGenState, Splice};
+
+pub fn codegen_max<'a, 'b>(ty: &CompType, slices: &mut [SliceResult], funcs: &[FuncState], op_cost: &OperatorCost, wasm: &Module<'a>, gen_wasm: &mut Module<'b>) -> CodeGenResult where 'a: 'b {
+    codegen(ty, SliceVariant::Max, slices, op_cost, funcs, wasm, gen_wasm)
+}
+pub fn codegen_min<'a, 'b>(ty: &CompType, slices: &mut [SliceResult], funcs: &[FuncState], op_cost: &OperatorCost, wasm: &Module<'a>, gen_wasm: &mut Module<'b>) -> CodeGenResult where 'a: 'b {
+    codegen(ty, SliceVariant::Min, slices, op_cost, funcs, wasm, gen_wasm)
+}
+
+/// Which backward slice we're generating
+#[derive(Clone, Copy)]
+pub(crate) enum SliceVariant {
+    Max,
+    Min,
+}
+impl SliceVariant {
+    /// The requested-state profile (and its param types) for this variant.
+    fn requested_state(self, slice: &Slice) -> (CodeGenState, Vec<DataType>) {
+        match self {
+            SliceVariant::Max => CodeGenState::new_max(slice),
+            SliceVariant::Min => CodeGenState::new_min(slice),
+        }
+    }
+    /// Whether instruction `i` is part of this variant's slice.
+    fn includes(self, i: usize, slice: &Slice) -> bool {
+        match self {
+            SliceVariant::Max => slice.max_slice.contains(&i),
+            SliceVariant::Min => slice.min_slice.contains(&i),
+        }
+    }
+}
+
+fn codegen<'a, 'b>(ty: &CompType, variant: SliceVariant, slices: &mut [SliceResult],
                        op_cost: &OperatorCost,
                        funcs: &[FuncState], wasm: &Module<'a>, gen_wasm: &mut Module<'b>) -> CodeGenResult where 'a : 'b {
     let mut func_map = HashMap::new();
@@ -35,7 +63,7 @@ pub fn codegen<'a, 'b>(ty: &CompType, slices: &mut [SliceResult],
 
         let body = &lf.body.instructions;
 
-        let generated_funcs = gen_from_slices(func.fid, body.get_ops(), func_slices, new_state, in_slice, gen_op, op_cost, &mut cost_map, ty, gen_wasm);
+        let generated_funcs = gen_from_slices(func.fid, body.get_ops(), func_slices, variant, op_cost, &mut cost_map, ty, gen_wasm);
         func_map.insert(func.fid, generated_funcs);
 
         cost_maps.push(cost_map);
@@ -48,9 +76,7 @@ pub fn codegen<'a, 'b>(ty: &CompType, slices: &mut [SliceResult],
 }
 
 fn gen_from_slices<'a, 'b>(orig_fid: u32, body: &[Operator<'a>], func_slices: &SliceResult,
-                           new_state: fn(&Slice) -> (CodeGenState, Vec<DataType>),
-                           in_slice: fn(usize, &Slice) -> bool,
-                           gen_op: fn(usize, &Operator<'a>, &LocalID, &CodeGenState, &mut FunctionBuilder<'b>),
+                           variant: SliceVariant,
                            op_cost: &OperatorCost,
                            cost_map: &mut HashMap<usize, i64>, ty: &CompType, gen_wasm: &mut Module<'b>) -> Vec<GeneratedFunc> where 'a: 'b {
     let mut generated_funcs = vec![];
@@ -61,19 +87,17 @@ fn gen_from_slices<'a, 'b>(orig_fid: u32, body: &[Operator<'a>], func_slices: &S
     starts.sort();
     for start in starts {
         let slice = &func_slices.slices[&start];
-        gen_func(&slice.spec_name, cost_map, orig_fid, body, slice, new_state, in_slice, gen_op, op_cost, func_slices, ty, gen_wasm, &mut generated_funcs);
+        gen_func(&slice.spec_name, cost_map, orig_fid, body, slice, variant, op_cost, func_slices, ty, gen_wasm, &mut generated_funcs);
     }
 
     generated_funcs
 }
 
 fn gen_func<'a, 'b>(spec_name: &str, cost_map: &mut HashMap<usize, i64>, orig_fid: u32, body: &[Operator<'a>], slice: &Slice,
-                    new_state: fn(&Slice) -> (CodeGenState, Vec<DataType>),
-                    in_slice: fn(usize, &Slice) -> bool,
-                    gen_op: fn(usize, &Operator<'a>, &LocalID, &CodeGenState, &mut FunctionBuilder<'b>),
+                    variant: SliceVariant,
                     op_cost: &OperatorCost,
                     func_slices: &SliceResult, ty: &CompType, gen_wasm: &mut Module<'b>, generated_funcs: &mut Vec<GeneratedFunc>) where 'a: 'b {
-    let (mut state, used_params) = new_state(slice);     // one instance of state per function!
+    let (mut state, used_params) = variant.requested_state(slice);     // one instance of state per function!
     let fuel_ty = DataType::I64;
     let mut new_func = FunctionBuilder::new(&used_params, &[fuel_ty.clone()]);
     let fuel = new_func.add_local(fuel_ty.clone());
@@ -99,13 +123,13 @@ fn gen_func<'a, 'b>(spec_name: &str, cost_map: &mut HashMap<usize, i64>, orig_fi
 
         let op = &body[i];
 
-        let in_slice = in_slice(i, slice);
+        let in_slice = variant.includes(i, slice);
         let in_support = slice.instrs_support.contains(&i);
         let do_fuel_before = calc_op_cost(in_slice | in_support, i == end - 1, op, op_cost, &mut state);
 
         if do_fuel_before {
             // Generate the fuel decrement
-            let cost = state.curr_cost;
+            let cost = state.curr_cost();
             gen_fuel_comp(&fuel, ty, &mut state, &mut new_func);
             state.reset_cost();
             cost_map.insert(i, cost);
@@ -113,7 +137,7 @@ fn gen_func<'a, 'b>(spec_name: &str, cost_map: &mut HashMap<usize, i64>, orig_fi
         emit_var_cost(i, op, op_cost, &fuel, &state, &mut new_func);
 
         if in_slice | in_support {
-            // Generate opcode that needs to be placed here in the generated function
+            // Splice captured state and/or the opcode into the generated function.
             gen_op(i, op, &fuel, &state, &mut new_func);
         }
         i += 1;
@@ -174,9 +198,9 @@ fn gen_fuel_comp(fuel: &LocalID, ty: &CompType, state: &mut CodeGenState, func: 
 }
 
 fn gen_fuel_comp_exact(fuel: &LocalID, state: &mut CodeGenState, func: &mut FunctionBuilder) {
-    if state.curr_cost > 0 {
+    if state.curr_cost() > 0 {
         func.local_get(*fuel);
-        func.i64_const(state.curr_cost);
+        func.i64_const(state.curr_cost());
         func.i64_add();
         func.local_set(*fuel);
     }
@@ -194,218 +218,43 @@ pub struct CodeGenResult {
     pub func_map: HashMap<u32, Vec<GeneratedFunc>>
 }
 
-#[derive(Default)]
-pub struct GeneratedFunc {
-    pub fid: u32,
-    pub fname: String,
-
-    // Maps from the type of state that we're requesting
-    // to a HashMap from instr_idx -> stack values we need at that instr
-    pub req_state: HashMap<StateType, HashMap<usize, ReqState>>,
-}
-impl From<CodeGenState> for GeneratedFunc {
-    fn from(value: CodeGenState) -> Self {
-        let mut req_state = HashMap::new();
-        req_state.insert(StateType::Param, value.for_params);
-        req_state.insert(StateType::Global, value.for_globals);
-        req_state.insert(StateType::Load, value.for_loads);
-        req_state.insert(StateType::Memory, value.for_mem);
-        req_state.insert(StateType::Call, value.for_calls);
-        req_state.insert(StateType::CallIndirect, value.for_call_indirects);
-        req_state.insert(StateType::Taken, value.for_taken);
-        req_state.insert(StateType::VarCost, value.for_var_cost);
-
-        Self {
-            fid: value.fid,
-            fname: value.fname,
-            req_state
-        }
-    }
-}
-
-
-#[derive(Default)]
-pub(crate) struct CodeGenState {
-    pub(crate) fid: u32,
-    pub(crate) fname: String,
-
-    // Maps from dependency index -> generated local ID for each
-    // of the types of program state the slice can depend on.
-    pub(crate) for_params: HashMap<usize, ReqState>,
-    pub(crate) for_globals: HashMap<usize, ReqState>,
-    pub(crate) for_loads: HashMap<usize, ReqState>,
-    pub(crate) for_mem: HashMap<usize, ReqState>,
-    pub(crate) for_calls: HashMap<usize, ReqState>,
-    pub(crate) for_call_indirects: HashMap<usize, ReqState>,
-
-    pub(crate) for_taken: HashMap<usize, ReqState>,
-
-    // Variable-cost ops
-    pub(crate) for_var_cost: HashMap<usize, ReqState>,
-
-    // Used to track the current cost of the basic block
-    // Once we reach a branching opcode, we need to gen the
-    // cost computation before branching!
-    // 1. generate computation
-    // 2. curr_cost = 0
-    curr_cost: i64
-}
-impl CodeGenState {
-    fn new_max(slice: &Slice) -> (Self, Vec<DataType>) {
-        let mut used_params = Vec::new();
-
-        let for_params = process_needed_state(&slice.params.iter()
-            .map(|((_, index), value)| (*index, value.clone()))
-            .collect(), &mut used_params);
-        let for_globals = process_needed_state(&slice.globals.iter()
-            .map(|((_, index), value)| (*index, value.clone()))
-            .collect(), &mut used_params);
-        let for_loads = process_needed_state(&slice.loads, &mut used_params);
-        let for_mem = process_needed_state(&slice.mem, &mut used_params);
-        let for_calls = process_needed_call(&slice.calls, &mut used_params);
-        let for_call_indirects = process_needed_call(&slice.call_indirects, &mut used_params);
-        let for_var_cost = process_var_cost(&slice.var_cost, &mut used_params);
-
-        fn process_needed_call(needed_state: &HashMap<(usize, usize), DataType>, used_params: &mut Vec<DataType>) -> HashMap<usize, ReqState> {
-            let mut res = HashMap::default();
-            // Sort keys so param assignment is deterministic (mirrors `process_needed_state`).
-            let mut sorted: Vec<&(usize, usize)> = needed_state.keys().collect();
-            sorted.sort();
-            for key in sorted.iter() {
-                let (opidx, arg) = **key;
-                let dt = needed_state.get(*key).unwrap();
-                res.insert(opidx, ReqState {
-                    req_state: vec![ StackVal::Res { num: arg, gen_param_id: used_params.len() as u32 }]
-                });
-                used_params.push(*dt);
+/// Weave captured state and/or the opcode into the generated function
+fn gen_op<'a, 'b>(opidx: usize, op: &Operator<'a>, fuel: &LocalID, state: &CodeGenState, func: &mut FunctionBuilder<'b>) where 'a: 'b {
+    match state.splice_at(opidx) {
+        Splice::Replace(slots) => {
+            for slot in slots {
+                func.local_get(LocalID(slot));
             }
-            res
         }
-
-        (Self {
-            for_params,
-            for_globals,
-            for_loads,
-            for_mem,
-            for_calls,
-            for_call_indirects,
-            for_var_cost,
-            ..Self::default()
-        }, used_params)
-    }
-    fn new_min(slice: &Slice) -> (Self, Vec<DataType>) {
-        let mut used_params = Vec::new();
-        let for_taken = process_needed_state(&slice.taken, &mut used_params);
-        let for_var_cost = process_var_cost(&slice.var_cost, &mut used_params);
-        (Self {
-            for_taken,
-            for_var_cost,
-            ..Self::default()
-        }, used_params)
-    }
-    // ----- COST
-    fn add_cost(&mut self, cost: i64) {
-        self.curr_cost += cost;
-    }
-    fn reset_cost(&mut self) {
-        self.curr_cost = 0;
-    }
-}
-
-#[derive(Eq, PartialEq, Hash)]
-pub enum StateType {
-    Param,
-    Global,
-    Load,
-    Memory,
-    Call,
-    CallIndirect,
-    Taken,
-    VarCost
-}
-pub enum StackVal {
-    Arg { num: usize, gen_param_id: u32 },
-    Res { num: usize, gen_param_id: u32 },
-}
-impl StackVal {
-    pub fn gen_param_id(&self) -> u32 {
-        match self {
-            StackVal::Arg { gen_param_id, .. } => *gen_param_id,
-            StackVal::Res { gen_param_id, .. } => *gen_param_id,
+        Splice::Precede(slots) => {
+            for slot in slots {
+                func.local_get(LocalID(slot));
+            }
+            emit_op(op, fuel, func);
         }
-    }
-}
-impl Display for StackVal {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        match self {
-            StackVal::Arg { num, gen_param_id } => { write!(f, "arg{num}@param{gen_param_id}") }
-            StackVal::Res { num, gen_param_id } => { write!(f, "res{num}@param{gen_param_id}") }
-        }
-    }
-}
-pub struct ReqState { pub req_state: Vec<StackVal> }
-impl Display for ReqState {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        let mut reqs = String::new();
-        for (i, r) in self.req_state.iter().enumerate() {
-            let comma = if i == 0 { "" } else { "," };
-            reqs.push_str(&format!("{comma}{r}"));
-        }
-        write!(f, "{}", reqs)
+        Splice::Keep => emit_op(op, fuel, func),
     }
 }
 
-pub(crate) fn process_var_cost(var_cost: &HashMap<usize, VarCost>, used_params: &mut Vec<DataType>) -> HashMap<usize, ReqState> {
-    let mut reqs = HashMap::default();
-    let mut sorted: Vec<&usize> = var_cost.keys().collect();
-    sorted.sort();
-    for opidx in sorted {
-        let VarCost { amount_ty, arg_num, .. } = var_cost.get(opidx).unwrap();
-        reqs.insert(*opidx, ReqState {
-            req_state: vec![ StackVal::Arg { num: *arg_num, gen_param_id: used_params.len() as u32 }]
-        });
-        used_params.push(*amount_ty);
+fn emit_op<'a, 'b>(op: &Operator<'a>, fuel: &LocalID, func: &mut FunctionBuilder<'b>) where 'a: 'b {
+    if let Operator::Return = op {
+        // make sure the fuel cost is on the stack before a `return`
+        func.local_get(*fuel);
     }
-    reqs
+    func.inject(op.clone());
 }
 
-pub(crate) fn process_needed_state<T: Clone + Eq + Hash + Ord>(needed_state: &HashMap<T, DataType>, used_params: &mut Vec<DataType>) -> HashMap<T, ReqState> {
-    let mut res = HashMap::default();
-    let mut sorted: Vec<&T> = needed_state.keys().collect();
-    sorted.sort();
-    for key in sorted.iter() {
-        let dt = needed_state.get(*key).unwrap();
-        res.insert((*key).clone(), ReqState {
-            req_state: vec![ StackVal::Res { num: 0, gen_param_id: used_params.len() as u32 }]
-        });
-        used_params.push(*dt);
-    }
-    res
-}
-
-fn handle_reqs<'a>(req_state: Option<&ReqState>, func: &mut FunctionBuilder<'a>) -> bool {
-    if let Some(reqs) = req_state {
-        for stack_val in reqs.req_state.iter() {
-            func.local_get(LocalID(stack_val.gen_param_id()));
-        }
-        true
-    } else {
-        false
-    }
-}
-
-/// If `opidx` is a variable-cost op, that fuel calculation. Returns whether anything was emitted.
+/// If `opidx` is a variable-cost op, emit that fuel calculation. Returns whether anything was emitted.
 pub(crate) fn emit_var_cost<'a>(opidx: usize, op: &Operator, op_cost: &OperatorCost, fuel: &LocalID, gen_state: &CodeGenState, func: &mut FunctionBuilder<'a>) -> bool {
-    let Some(reqs) = gen_state.for_var_cost.get(&opidx) else {
+    let Some(slot) = gen_state.var_cost_slot(opidx) else {
         return false;
     };
     let surcharge = variable_surcharge(op, op_cost)
-        .expect("op in `for_var_cost` must have a variable surcharge").charge as i64;
-    let amount = reqs.req_state.first().expect("variable-cost op is missing its captured amount");
+        .expect("op in var_cost must have a variable surcharge").charge as i64;
 
     // fuel += surcharge * amount
     func.local_get(*fuel);
-    func.local_get(LocalID(amount.gen_param_id()));
+    func.local_get(LocalID(slot));
     func.i64_extend_i32_u();
     func.i64_const(surcharge);
     func.i64_mul();

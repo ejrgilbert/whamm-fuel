@@ -29,8 +29,8 @@ function #1 (3 instructions in slice):
 ===========================
 0 -> 0:exact0
 1 -> 1:exact1
-    ---- Requested CALLS:
-    1: res0@param0
+    ---- Requested result captures:
+    instr 1: res0 -> @param0
 
 
 ===========================
@@ -38,8 +38,8 @@ function #1 (3 instructions in slice):
 ===========================
 0 -> 0:exact0
 1 -> 1:exact1
-    ---- Requested TAKEN (for a branch):
-    2 is @param0
+    ---- Requested taken captures:
+    instr 2: taken -> @param0
 
 
 ====================

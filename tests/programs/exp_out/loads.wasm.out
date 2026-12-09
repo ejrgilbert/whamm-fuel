@@ -23,16 +23,16 @@ function #0 (3 instructions in slice):
 ==== FID MAPPING (max) ====
 ===========================
 0 -> 0:exact0
-    ---- Requested LOADS:
-    2 is @param0
+    ---- Requested result captures:
+    instr 2: res0 -> @param0
 
 
 ===========================
 ==== FID MAPPING (min) ====
 ===========================
 0 -> 0:exact0
-    ---- Requested TAKEN (for a branch):
-    3 is @param0
+    ---- Requested taken captures:
+    instr 3: taken -> @param0
 
 
 ====================

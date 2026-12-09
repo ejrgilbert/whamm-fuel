@@ -29,11 +29,6 @@ pub struct FuelConfig {
     pub op_cost: crate::cost::OperatorCost,
 }
 
-pub(crate) enum SliceType {
-    Max,
-    Min
-}
-
 #[derive(Debug, Clone)]
 pub enum CompType {
     Exact,
