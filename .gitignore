@@ -28,7 +28,7 @@ tests/libs/**/*.wat
 demo/**/*.wasm
 output/
 output.wasm
-output.wat
+output*
 
 # Ignore the wasm playground files
 wasm_playground/**/*.wat

@@ -118,8 +118,8 @@ pub fn run_test(test_case: Test) {
 
 fn run_test_internal(test: &Test) -> anyhow::Result<()> {
     let in_path = format!("{BASE_IN}{}.wasm", test.name);
-    let out_max_path = format!("{BASE_OUT}{}-max.wasm", test.name);
-    let out_min_path = format!("{BASE_OUT}{}-min.wasm", test.name);
+    let out_max = format!("{}-max", test.name);
+    let out_min = format!("{}-min", test.name);
     let exp_path = format!("{BASE_EXP}/{}.wasm.out", test.name);
     let bytes = fs::read(in_path.clone())?;
 
@@ -127,8 +127,9 @@ fn run_test_internal(test: &Test) -> anyhow::Result<()> {
     do_analysis(&mut buf, &bytes, &FuelConfig {
         app: in_path.parse()?,
         fuel: 1000,
-        max: out_max_path.parse()?,
-        min: out_min_path.parse()?,
+        out_path: BASE_OUT.parse()?,
+        max: out_max.clone(),
+        min: out_min.clone(),
         comp_type: Exact,
         op_cost: OperatorCost::default()
     })?;
@@ -146,8 +147,8 @@ fn run_test_internal(test: &Test) -> anyhow::Result<()> {
     // 1. Is the output wasm file VALID?
     println!("[test] Is it valid?");
     let engine = Engine::default();
-    let wasm_max = test_validity(&engine, &out_max_path)?;
-    let wasm_min = test_validity(&engine, &out_min_path)?;
+    let wasm_max = test_validity(&engine, &format!("{BASE_OUT}/{out_max}.wasm"))?;
+    let wasm_min = test_validity(&engine, &format!("{BASE_OUT}/{out_min}.wasm"))?;
 
     // 2. Run the module, does it run as expected?
     println!("[test] Does it run correctly?");

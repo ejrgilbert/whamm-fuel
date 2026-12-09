@@ -13,6 +13,10 @@ use crate::cost::{variable_surcharge, OperatorCost, VarCost};
 use crate::slice::{Slice, SliceResult};
 use crate::utils::is_branching_op;
 
+pub(crate) mod max;
+pub(crate) mod min;
+pub(crate) mod whamm;
+
 pub fn codegen<'a, 'b>(ty: &CompType, slices: &mut [SliceResult],
                        new_state: fn(&Slice) -> (CodeGenState, Vec<DataType>),
                        in_slice: fn(usize, &Slice) -> bool,
@@ -182,9 +186,6 @@ fn gen_fuel_comp_approx(_fuel: &LocalID, _state: &mut CodeGenState, _func: &mut 
     // TODO
     todo!()
 }
-
-pub(crate) mod max;
-pub(crate) mod min;
 
 pub struct CodeGenResult {
     /// The instr_idx and the cost calculation to insert at that location!

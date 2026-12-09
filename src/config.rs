@@ -11,12 +11,15 @@ pub struct FuelConfig {
     pub app: std::path::PathBuf,
     /// The initial amount of fuel allotted to the application for compute.
     pub fuel: u64,
-    /// The path that the maximal slice Wasm module should be output to.
-    #[arg(short = 'x', long, value_parser, default_value = "./output-max.wasm")]
-    pub max: std::path::PathBuf,
-    /// The path that the minimum slice Wasm module should be output to.
-    #[arg(short = 'n', long, value_parser, default_value = "./output-min.wasm")]
-    pub min: std::path::PathBuf,
+    /// The path that the slice modules and Whamm scripts should be output to.
+    #[arg(short, long, value_parser, default_value = "./")]
+    pub out_path: std::path::PathBuf,
+    /// The name of the file for the maximum slice's Wasm module and Whamm script.
+    #[arg(short = 'x', long, value_parser, default_value = "output-max")]
+    pub max: String,
+    /// The name of the file for the minimum slice's Wasm module and Whamm script.
+    #[arg(short = 'n', long, value_parser, default_value = "output-min")]
+    pub min: String,
     /// Whether the fuel computation should be "exact" or "approx"-imated.
     #[arg(short, long, value_parser)]
     pub comp_type: CompType,
@@ -24,6 +27,11 @@ pub struct FuelConfig {
     /// callers can override it, otherwise the preset default is used.
     #[clap(skip)]
     pub op_cost: crate::cost::OperatorCost,
+}
+
+pub(crate) enum SliceType {
+    Max,
+    Min
 }
 
 #[derive(Debug, Clone)]

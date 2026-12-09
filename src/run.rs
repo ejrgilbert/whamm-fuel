@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
-use std::io;
+use std::{fs, io};
 use std::iter::zip;
 use std::path::PathBuf;
 use std::io::Write;
@@ -12,7 +12,7 @@ use crate::analyze::{analyze, FuncState};
 use crate::codegen::{CodeGenResult, GeneratedFunc, ReqState, StateType};
 use crate::codegen::max::codegen_max;
 use crate::codegen::min::codegen_min;
-use crate::config::FuelConfig;
+use crate::config::{FuelConfig, SliceType};
 use crate::reduce::reduce_slice;
 use crate::slice::{save_structure, slice_program, SliceResult};
 
@@ -48,8 +48,23 @@ pub fn do_analysis<W: WriteColor>(mut out: W, wasm_bytes: &[u8], cfg: &FuelConfi
     flush_fid_mapping(&mut out, "min", &func_map_min)?;
 
     // Write the generated wasm to the output file
-    write_bytes(&mut out, &gen_wasm_max.encode()?, &cfg.max)?;
-    write_bytes(&mut out, &gen_wasm_min.encode()?, &cfg.min)?;
+    let mut max_wasm_path = cfg.out_path.clone();
+    max_wasm_path.push(format!("{}.wasm", cfg.max));
+    write_bytes(&mut out, &gen_wasm_max.encode()?, &max_wasm_path)?;
+    let mut min_wasm_path = cfg.out_path.clone();
+    min_wasm_path.push(format!("{}.wasm", cfg.min));
+    write_bytes(&mut out, &gen_wasm_min.encode()?, &min_wasm_path)?;
+
+    // Generate the whamm scripts
+    let mut max_whamm_path = cfg.out_path.clone();
+    max_whamm_path.push(format!("{}.mm", cfg.max));
+    let max_whamm = crate::codegen::whamm::codegen(&max_wasm_path, SliceType::Max, &func_map_max);
+    fs::write(max_whamm_path, max_whamm)?;
+
+    let mut min_whamm_path = cfg.out_path.clone();
+    min_whamm_path.push(format!("{}.mm", cfg.min));
+    let min_whamm = crate::codegen::whamm::codegen(&min_wasm_path, SliceType::Min, &func_map_min);
+    fs::write(min_whamm_path, min_whamm)?;
     Ok(())
 }
 
