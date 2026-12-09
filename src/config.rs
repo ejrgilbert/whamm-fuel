@@ -23,6 +23,9 @@ pub struct FuelConfig {
     /// Whether the fuel computation should be "exact" or "approx"-imated.
     #[arg(short, long, value_parser)]
     pub comp_type: CompType,
+    /// Fuel charged once per function ACTIVATION, independent of the function's body.
+    #[arg(long, value_parser, default_value_t = 1)]
+    pub func_activation_cost: i64,
     /// The per-operator fuel cost model. Not exposed on the CLI; programmatic
     /// callers can override it, otherwise the preset default is used.
     #[clap(skip)]

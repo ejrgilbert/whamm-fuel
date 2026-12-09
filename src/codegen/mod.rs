@@ -23,6 +23,7 @@ pub fn codegen_max<'a, 'b>(
     slices: &mut [SliceResult],
     funcs: &[FuncState],
     op_cost: &OperatorCost,
+    func_activation_cost: i64,
     wasm: &Module<'a>,
     gen_wasm: &mut Module<'b>,
 ) -> CodeGenResult
@@ -34,6 +35,7 @@ where
         SliceVariant::Max,
         slices,
         op_cost,
+        func_activation_cost,
         funcs,
         wasm,
         gen_wasm,
@@ -44,6 +46,7 @@ pub fn codegen_min<'a, 'b>(
     slices: &mut [SliceResult],
     funcs: &[FuncState],
     op_cost: &OperatorCost,
+    func_activation_cost: i64,
     wasm: &Module<'a>,
     gen_wasm: &mut Module<'b>,
 ) -> CodeGenResult
@@ -55,6 +58,7 @@ where
         SliceVariant::Min,
         slices,
         op_cost,
+        func_activation_cost,
         funcs,
         wasm,
         gen_wasm,
@@ -90,6 +94,7 @@ fn codegen<'a, 'b>(
     variant: SliceVariant,
     slices: &mut [SliceResult],
     op_cost: &OperatorCost,
+    func_activation_cost: i64,
     funcs: &[FuncState],
     wasm: &Module<'a>,
     gen_wasm: &mut Module<'b>,
@@ -118,6 +123,7 @@ where
             func_slices,
             variant,
             op_cost,
+            func_activation_cost,
             &mut cost_map,
             ty,
             gen_wasm,
@@ -140,6 +146,7 @@ fn gen_from_slices<'a, 'b>(
     func_slices: &SliceResult,
     variant: SliceVariant,
     op_cost: &OperatorCost,
+    func_activation_cost: i64,
     cost_map: &mut HashMap<usize, i64>,
     ty: &CompType,
     gen_wasm: &mut Module<'b>,
@@ -163,6 +170,7 @@ where
             slice,
             variant,
             op_cost,
+            func_activation_cost,
             func_slices,
             ty,
             gen_wasm,
@@ -182,6 +190,7 @@ fn gen_func<'a, 'b>(
     slice: &Slice,
     variant: SliceVariant,
     op_cost: &OperatorCost,
+    func_activation_cost: i64,
     func_slices: &SliceResult,
     ty: &CompType,
     gen_wasm: &mut Module<'b>,
@@ -198,6 +207,11 @@ fn gen_func<'a, 'b>(
     // (through br depth rather than return opcode)
     // new_func.block(BlockType::Type(fuel_ty));
     new_func.block(BlockType::Empty);
+
+    // There's also a base cost per function activation (skip on the nested loops though)
+    if slice.loop_info.is_none() {
+        state.add_cost(func_activation_cost);
+    }
 
     // Walk this slice's region `[start, end)` over the full body. A nested loop keeps its
     // own generated function, so when we reach its body (keyed in `slices` by its start)

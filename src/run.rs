@@ -42,6 +42,7 @@ pub fn do_analysis<W: WriteColor>(
         &mut slices,
         &func_taints,
         &cfg.op_cost,
+        cfg.func_activation_cost,
         &wasm,
         &mut gen_wasm_max,
     );
@@ -56,6 +57,7 @@ pub fn do_analysis<W: WriteColor>(
         &mut slices,
         &func_taints,
         &cfg.op_cost,
+        cfg.func_activation_cost,
         &wasm,
         &mut gen_wasm_min,
     );
