@@ -219,8 +219,8 @@ function #6 (0 instructions in slice):
     instr 10: taken -> @param1
 
 2 -> 2:exact2
-    ---- Requested taken captures:
-    instr 4: taken -> @param0
+    ---- Requested target captures:
+    instr 4: target -> @param0
 
 3 -> 3:exact3
     ---- Requested taken captures:

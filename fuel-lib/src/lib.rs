@@ -1,0 +1,22 @@
+use std::cell::RefCell;
+
+thread_local! {
+    static FUEL: RefCell<i64> = RefCell::new(0);
+}
+
+#[no_mangle]
+pub fn fill(amt: i64) {
+    FUEL.with(|fuel| *fuel.borrow_mut() += amt);
+}
+
+#[no_mangle]
+pub fn consume(amt: i64) {
+    FUEL.with(|fuel| {
+        let mut fuel = fuel.borrow_mut();
+        *fuel = fuel.checked_sub(amt).unwrap_or(0);
+
+        if *fuel <= 0 {
+            panic!("out of fuel");
+        }
+    });
+}
