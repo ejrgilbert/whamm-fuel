@@ -44,15 +44,15 @@ function #3 (0 instructions in slice):
 ===========================
 0 -> 0:exact0
     ---- Requested operand captures:
-    instr 3: arg2 -> @param0
+    instr 3: arg0 -> @param0
 
 1 -> 1:exact1
     ---- Requested operand captures:
-    instr 3: arg2 -> @param0
+    instr 3: arg0 -> @param0
 
 2 -> 2:exact2
     ---- Requested operand captures:
-    instr 3: arg2 -> @param0
+    instr 3: arg0 -> @param0
 
 3 -> 3:exact3
 
@@ -61,15 +61,15 @@ function #3 (0 instructions in slice):
 ===========================
 0 -> 0:exact0
     ---- Requested operand captures:
-    instr 3: arg2 -> @param0
+    instr 3: arg0 -> @param0
 
 1 -> 1:exact1
     ---- Requested operand captures:
-    instr 3: arg2 -> @param0
+    instr 3: arg0 -> @param0
 
 2 -> 2:exact2
     ---- Requested operand captures:
-    instr 3: arg2 -> @param0
+    instr 3: arg0 -> @param0
 
 3 -> 3:exact3
 
