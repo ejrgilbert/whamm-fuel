@@ -186,7 +186,12 @@ fn generate_slices(name: &str) -> Result<()> {
 }
 
 /// Instrument with whamm
-fn instrument(program: &[u8], script: &[u8], slice_wasm: &[u8], fuel_wasm: &[u8]) -> Result<Vec<u8>> {
+fn instrument(
+    program: &[u8],
+    script: &[u8],
+    slice_wasm: &[u8],
+    fuel_wasm: &[u8],
+) -> Result<Vec<u8>> {
     let mut user_libs: UserLibs = HashMap::new();
     user_libs.insert("fuel".to_string(), (None, fuel_wasm.to_vec()));
     user_libs.insert("slice".to_string(), (None, slice_wasm.to_vec()));
@@ -254,8 +259,8 @@ fn run_instrumented(instrumented: &[u8], slice_wasm: &[u8], fuel_wasm: &[u8]) ->
             .map_err(|e| anyhow!("failed to link preload module `{modname}`: {e}"))?;
     }
 
-    let app =
-        Module::new(&engine, instrumented).map_err(|e| anyhow!("failed to load instrumented app: {e}"))?;
+    let app = Module::new(&engine, instrumented)
+        .map_err(|e| anyhow!("failed to load instrumented app: {e}"))?;
     let instance = linker.instantiate(&mut store, &app)?;
 
     let start = instance
@@ -305,8 +310,8 @@ fn wasmtime_native_fuel(program: &[u8]) -> Result<u64> {
     let mut linker: Linker<wasmtime_wasi::p1::WasiP1Ctx> = Linker::new(&engine);
     wasmtime_wasi::p1::add_to_linker_sync(&mut linker, |ctx| ctx)?;
 
-    let module =
-        Module::new(&engine, program).map_err(|e| anyhow!("failed to load original program: {e}"))?;
+    let module = Module::new(&engine, program)
+        .map_err(|e| anyhow!("failed to load original program: {e}"))?;
     let instance = linker.instantiate(&mut store, &module)?;
     let start = instance
         .get_typed_func::<(), ()>(&mut store, "_start")

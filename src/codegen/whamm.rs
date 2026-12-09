@@ -1,8 +1,8 @@
+use crate::codegen::profile::Capture;
 use crate::codegen::{GeneratedFunc, InvokeSite, ProfileParam};
 use indoc::formatdoc;
 use std::collections::{BTreeMap, HashMap};
 use wirm::DataType;
-use crate::codegen::profile::Capture;
 
 const PAD: &str = "    ";
 
@@ -105,10 +105,18 @@ fn capture_probes(gf: &GeneratedFunc) -> Vec<Probe> {
     // instr_idx -> (opcode spec name, assignments)
     let mut by_instr: BTreeMap<usize, (String, Vec<String>)> = BTreeMap::new();
     for p in gf.profile.iter() {
-        let entry = by_instr
-            .entry(p.instr_idx)
-            .or_insert_with(|| (format!("{}{}:{}", p.opcode, type_bound(p), mode_of(&p.capture)), Vec::new()));
-        entry.1.push(format!("{} = {} as {};", fv(p.slot), p.capture, ty_to_str(&p.ty)));
+        let entry = by_instr.entry(p.instr_idx).or_insert_with(|| {
+            (
+                format!("{}{}:{}", p.opcode, type_bound(p), mode_of(&p.capture)),
+                Vec::new(),
+            )
+        });
+        entry.1.push(format!(
+            "{} = {} as {};",
+            fv(p.slot),
+            p.capture,
+            ty_to_str(&p.ty)
+        ));
     }
 
     by_instr
@@ -164,10 +172,7 @@ fn invoke_probes(gf: &GeneratedFunc) -> Vec<Probe> {
             let mut probes = vec![Probe {
                 comments: vec![format!("per-iteration fuel for the loop at instr {header}")],
                 spec: "wasm:opcode:loop:back_edge".to_string(),
-                preds: vec![
-                    format!("fid == {}", gf.fid),
-                    format!("opidx == {header}"),
-                ],
+                preds: vec![format!("fid == {}", gf.fid), format!("opidx == {header}")],
                 body: charge(true),
             }];
             for exit in exits {
@@ -204,10 +209,8 @@ pub(crate) fn type_bound(p: &ProfileParam) -> String {
 }
 pub fn mode_of(p: &Capture) -> &'static str {
     match p {
-        Capture::Arg(_) |
-        Capture::Taken |
-        Capture::Target => "before",
-        Capture::Res(_) => "after"
+        Capture::Arg(_) | Capture::Taken | Capture::Target => "before",
+        Capture::Res(_) => "after",
     }
 }
 

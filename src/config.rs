@@ -54,15 +54,11 @@ impl Default for FuelConfig {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Default, Clone)]
 pub enum CompType {
+    #[default]
     Exact,
     Approx,
-}
-impl Default for CompType {
-    fn default() -> Self {
-        Self::Exact
-    }
 }
 impl Display for CompType {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {

@@ -90,7 +90,11 @@ pub fn do_analysis<W: WriteColor>(
         .data
         .iter()
         .any(|d| matches!(d.kind, wirm::ir::types::DataSegmentKind::Active { .. }));
-    let instantiation_cost = if has_active_data { cfg.mem_init_cost } else { 0 };
+    let instantiation_cost = if has_active_data {
+        cfg.mem_init_cost
+    } else {
+        0
+    };
 
     // Generate the whamm scripts
     let mut max_whamm_path = cfg.out_path.clone();

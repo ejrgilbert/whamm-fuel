@@ -89,6 +89,7 @@ impl SliceVariant {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn codegen<'a, 'b>(
     ty: &CompType,
     variant: SliceVariant,
