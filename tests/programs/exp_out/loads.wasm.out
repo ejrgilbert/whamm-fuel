@@ -19,6 +19,14 @@ function #0 (3 instructions in slice):
         	! >>1
         8	  End
 
+function #1 (0 instructions in slice):
+    the function slice:
+        0	  I32Const { value: 1 }
+        1	  Call { function_index: 0 }
+        2	  Drop
+        	! >>2
+        3	  End
+
 ===========================
 ==== FID MAPPING (max) ====
 ===========================
@@ -26,14 +34,16 @@ function #0 (3 instructions in slice):
     ---- Requested result captures:
     instr 2: res0 -> @param0
 
+1 -> 1:exact1
 
 ===========================
 ==== FID MAPPING (min) ====
 ===========================
 0 -> 0:exact0
     ---- Requested taken captures:
-    instr 3: taken -> @param0
+    instr 3: taken as i32 -> @param0
 
+1 -> 1:exact1
 
 ====================
 ==== FLUSH WASM ====

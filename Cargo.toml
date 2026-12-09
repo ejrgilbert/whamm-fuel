@@ -30,3 +30,4 @@ indoc = "2.0.8"
 
 [dev-dependencies]
 termcolor = "1.4.1"
+whamm = { path = "../../research/compilers/whamm" }

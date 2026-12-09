@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 
 thread_local! {
-    static FUEL: RefCell<i64> = RefCell::new(0);
+    static FUEL: RefCell<i64> = const { RefCell::new(0) };
 }
 
 #[no_mangle]
@@ -19,4 +19,9 @@ pub fn consume(amt: i64) {
             panic!("out of fuel");
         }
     });
+}
+
+#[no_mangle]
+pub fn remaining() -> i64 {
+    FUEL.with(|fuel| *fuel.borrow())
 }

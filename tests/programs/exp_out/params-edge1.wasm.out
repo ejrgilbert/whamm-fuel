@@ -50,7 +50,7 @@ function #2 (0 instructions in slice):
 0 -> 0:exact0
 1 -> 1:exact1
     ---- Requested taken captures:
-    instr 5: taken -> @param0
+    instr 5: taken as i32 -> @param0
 
 2 -> 2:exact2
 

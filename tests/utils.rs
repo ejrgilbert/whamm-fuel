@@ -191,7 +191,9 @@ fn run_wasm(slice_ty: SliceType, test: &Test, engine: &Engine, wasm: Module) -> 
         if let ExternType::Func(func_ty) = export.ty() {
             let name = export.name();
             if let Some((ty, fid, loop_idx)) = get_func_metadata(name) {
-                let test_case = test.expected.get(&fid).unwrap();
+                let Some(test_case) = test.expected.get(&fid) else {
+                    continue;
+                };
                 let exp = if let Some(loop_idx) = loop_idx {
                     checked_loops_per_func
                         .entry(fid)

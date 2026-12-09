@@ -26,4 +26,13 @@
     )
     i32.const 8
   )
+
+  (func (export "_start")
+    i32.const 1
+    call 0
+    drop
+    i32.const 1
+    call 1
+    drop
+  )
 )

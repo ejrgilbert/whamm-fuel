@@ -69,10 +69,11 @@ pub(crate) enum SliceVariant {
 }
 impl SliceVariant {
     /// The requested-state profile (and its param types) for this variant.
-    fn requested_state(self, slice: &Slice) -> (CodeGenState, Vec<DataType>) {
+    /// `body` is the original function's body
+    fn requested_state(self, slice: &Slice, body: &[Operator]) -> (CodeGenState, Vec<DataType>) {
         match self {
-            SliceVariant::Max => CodeGenState::new_max(slice),
-            SliceVariant::Min => CodeGenState::new_min(slice),
+            SliceVariant::Max => CodeGenState::new_max(slice, body),
+            SliceVariant::Min => CodeGenState::new_min(slice, body),
         }
     }
     /// Whether instruction `i` is part of this variant's slice.
@@ -188,7 +189,7 @@ fn gen_func<'a, 'b>(
 ) where
     'a: 'b,
 {
-    let (mut state, used_params) = variant.requested_state(slice); // one instance of state per function!
+    let (mut state, used_params) = variant.requested_state(slice, body); // one instance of state per function!
     let fuel_ty = DataType::I64;
     let mut new_func = FunctionBuilder::new(&used_params, &[fuel_ty]);
     let fuel = new_func.add_local(fuel_ty);

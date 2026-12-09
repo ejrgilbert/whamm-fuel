@@ -64,7 +64,7 @@ fn probes(s: &mut String, meta: &HashMap<u32, Vec<GeneratedFunc>>) {
 
 struct Probe {
     comments: Vec<String>,
-    spec: &'static str,
+    spec: String,
     preds: Vec<String>,
     body: Vec<String>,
 }
@@ -96,21 +96,23 @@ impl Probe {
 
 /// Probes that capture state in frame vars.
 fn capture_probes(gf: &GeneratedFunc) -> Vec<Probe> {
-    let mut by_instr: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    // instr_idx -> (opcode spec name, assignments)
+    let mut by_instr: BTreeMap<usize, (&str, Vec<String>)> = BTreeMap::new();
     for p in gf.profile.iter() {
-        by_instr
+        let entry = by_instr
             .entry(p.instr_idx)
-            .or_default()
-            .push(format!("{} = {};", fv(p.slot), p.capture));
+            .or_insert_with(|| (p.opcode.as_str(), Vec::new()));
+        entry.1.push(format!("{} = {};", fv(p.slot), p.capture));
     }
+
     by_instr
         .into_iter()
-        .map(|(instr_idx, assigns)| Probe {
+        .map(|(instr_idx, (opcode, assigns))| Probe {
             comments: vec![],
-            spec: "wasm:opcode:*:before",
+            spec: format!("wasm:opcode:{opcode}:before"),
             preds: vec![
                 format!("fid == {}", gf.fid),
-                format!("instr_idx == {instr_idx}"),
+                format!("opidx == {instr_idx}"),
             ],
             body: assigns,
         })
@@ -146,7 +148,7 @@ fn invoke_probes(gf: &GeneratedFunc) -> Vec<Probe> {
     match &gf.invoke {
         InvokeSite::FuncExit => vec![Probe {
             comments: vec![],
-            spec: "wasm:func:exit",
+            spec: "wasm:func:exit".to_string(),
             preds: vec![format!("fid == {}", gf.fid)],
             body: charge(false),
         }],
@@ -155,18 +157,18 @@ fn invoke_probes(gf: &GeneratedFunc) -> Vec<Probe> {
             // iteration that loops; the exiting iteration is flushed at its exit(s).
             let mut probes = vec![Probe {
                 comments: vec![format!("per-iteration fuel for the loop at instr {header}")],
-                spec: "wasm:opcode:loop:back_edge",
+                spec: "wasm:opcode:loop:back_edge".to_string(),
                 preds: vec![
                     format!("fid == {}", gf.fid),
-                    format!("instr_idx == {header}"),
+                    format!("opidx == {header}"),
                 ],
                 body: charge(true),
             }];
             for exit in exits {
                 probes.push(Probe {
                     comments: vec!["final (exiting) iteration flush".to_string()],
-                    spec: "wasm:opcode:*:before",
-                    preds: vec![format!("fid == {}", gf.fid), format!("instr_idx == {exit}")],
+                    spec: "wasm:opcode:*:before".to_string(),
+                    preds: vec![format!("fid == {}", gf.fid), format!("opidx == {exit}")],
                     body: charge(true),
                 });
             }

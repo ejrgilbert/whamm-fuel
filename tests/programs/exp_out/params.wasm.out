@@ -211,20 +211,20 @@ function #6 (0 instructions in slice):
 ===========================
 0 -> 0:exact0
     ---- Requested taken captures:
-    instr 5: taken -> @param0
+    instr 5: taken as i32 -> @param0
 
 1 -> 1:exact1
     ---- Requested taken captures:
-    instr 6: taken -> @param0
-    instr 10: taken -> @param1
+    instr 6: taken as i32 -> @param0
+    instr 10: taken as i32 -> @param1
 
 2 -> 2:exact2
     ---- Requested target captures:
-    instr 4: target -> @param0
+    instr 4: target as i32 -> @param0
 
 3 -> 3:exact3
     ---- Requested taken captures:
-    instr 3: taken -> @param0
+    instr 3: taken as i32 -> @param0
 
 4 -> 4:exact4
 5 -> 5:exact5

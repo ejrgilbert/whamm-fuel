@@ -21,4 +21,13 @@
     i32.const 0    ;; dst
     i32.const 0    ;; src offset into data segment
     local.get $len ;; len
-    memory.init $d))
+    memory.init $d)
+
+  ;; entry point: exercise each bulk-memory func with a fixed length
+  (func (export "_start")
+    i32.const 4
+    call 0
+    i32.const 4
+    call 1
+    i32.const 4
+    call 2))

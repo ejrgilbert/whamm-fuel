@@ -1,6 +1,7 @@
 ;; INNER_CALIBRATION = 6700
 (module
     (global $g (mut i32) (i32.const 0))
+    (export "_start" (func $main))
     (func $main (export "main")
         (local $y i32)
 

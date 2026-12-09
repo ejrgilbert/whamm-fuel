@@ -3,6 +3,63 @@ use wirm::ir::module::module_types::Types;
 use wirm::wasmparser::{BlockType, Operator};
 use wirm::Module;
 
+/// The whamm `wasm:opcode:<name>` spec name for an opcode we capture state from.
+pub fn op_spec_name(op: &Operator) -> &'static str {
+    match op {
+        Operator::LocalGet { .. } => "local.get",
+        Operator::GlobalGet { .. } => "global.get",
+
+        // loads
+        Operator::I32Load { .. } => "i32.load",
+        Operator::I32Load8S { .. } => "i32.load8_s",
+        Operator::I32Load8U { .. } => "i32.load8_u",
+        Operator::I32Load16S { .. } => "i32.load16_s",
+        Operator::I32Load16U { .. } => "i32.load16_u",
+        Operator::I64Load { .. } => "i64.load",
+        Operator::I64Load8S { .. } => "i64.load8_s",
+        Operator::I64Load8U { .. } => "i64.load8_u",
+        Operator::I64Load16S { .. } => "i64.load16_s",
+        Operator::I64Load16U { .. } => "i64.load16_u",
+        Operator::I64Load32S { .. } => "i64.load32_s",
+        Operator::I64Load32U { .. } => "i64.load32_u",
+        Operator::F32Load { .. } => "f32.load",
+        Operator::F64Load { .. } => "f64.load",
+
+        // memory-structural
+        Operator::MemorySize { .. } => "memory.size",
+        Operator::MemoryGrow { .. } => "memory.grow",
+
+        // calls
+        Operator::Call { .. } => "call",
+        Operator::CallIndirect { .. } => "call_indirect",
+
+        // branches (bind `taken`/`target`)
+        Operator::If { .. } => "if",
+        Operator::Br { .. } => "br",
+        Operator::BrIf { .. } => "br_if",
+        Operator::BrTable { .. } => "br_table",
+
+        // variable-cost bulk ops
+        Operator::MemoryCopy { .. } => "memory.copy",
+        Operator::MemoryFill { .. } => "memory.fill",
+        Operator::MemoryInit { .. } => "memory.init",
+        Operator::TableCopy { .. } => "table.copy",
+        Operator::TableFill { .. } => "table.fill",
+        Operator::TableInit { .. } => "table.init",
+        Operator::TableGrow { .. } => "table.grow",
+        Operator::ArrayNew { .. } => "array.new",
+        Operator::ArrayNewDefault { .. } => "array.new_default",
+        Operator::ArrayNewData { .. } => "array.new_data",
+        Operator::ArrayNewElem { .. } => "array.new_elem",
+        Operator::ArrayCopy { .. } => "array.copy",
+        Operator::ArrayFill { .. } => "array.fill",
+        Operator::ArrayInitData { .. } => "array.init_data",
+        Operator::ArrayInitElem { .. } => "array.init_elem",
+
+        _ => todo!("no opcode name for: {op:?}"),
+    }
+}
+
 pub fn is_branching_op(op: &Operator) -> bool {
     matches!(
         op,

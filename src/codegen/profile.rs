@@ -2,8 +2,10 @@
 
 use crate::cost::VarCost;
 use crate::slice::Slice;
+use crate::utils::op_spec_name;
 use std::collections::HashMap;
 use std::fmt::{Display, Formatter};
+use wirm::wasmparser::Operator;
 use wirm::DataType;
 
 /// A generated fuel slice function and the state needed to drive it.
@@ -33,6 +35,8 @@ pub struct ProfileParam {
     pub ty: DataType,
     /// Where to capture this in the original program
     pub instr_idx: usize,
+    /// The whamm `wasm:opcode:<name>` spec name
+    pub opcode: String,
     pub capture: Capture,
 }
 
@@ -57,8 +61,8 @@ impl Capture {
 impl Display for Capture {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            Capture::Taken => write!(f, "taken"),
-            Capture::Target => write!(f, "target"),
+            Capture::Taken => write!(f, "taken as i32"),
+            Capture::Target => write!(f, "target as i32"),
             Capture::Arg(n) => write!(f, "arg{n}"),
             Capture::Res(n) => write!(f, "res{n}"),
         }
@@ -101,10 +105,10 @@ pub(crate) struct CodeGenState {
     curr_cost: i64,
 }
 impl CodeGenState {
-    pub(crate) fn new_max(slice: &Slice) -> (Self, Vec<DataType>) {
+    pub(crate) fn new_max(slice: &Slice, body: &[Operator]) -> (Self, Vec<DataType>) {
         // The push order defines the parameter layout; keep it stable.
         // Single-result sources capture res0; calls capture the specific result used.
-        let mut b = ProfileBuilder::default();
+        let mut b = ProfileBuilder::new(body);
         b.extend_results(slice.params.iter().map(|((_, idx), ty)| (*idx, 0, *ty)));
         b.extend_results(slice.globals.iter().map(|((_, idx), ty)| (*idx, 0, *ty)));
         b.extend_results(slice.loads.iter().map(|(idx, ty)| (*idx, 0, *ty)));
@@ -119,8 +123,8 @@ impl CodeGenState {
         b.extend_var_cost(&slice.var_cost);
         Self::build(b.params, invoke_for(slice))
     }
-    pub(crate) fn new_min(slice: &Slice) -> (Self, Vec<DataType>) {
-        let mut b = ProfileBuilder::default();
+    pub(crate) fn new_min(slice: &Slice, body: &[Operator]) -> (Self, Vec<DataType>) {
+        let mut b = ProfileBuilder::new(body);
         b.extend_taken(&slice.taken);
         b.extend_target(&slice.target);
         b.extend_var_cost(&slice.var_cost);
@@ -208,18 +212,27 @@ fn invoke_for(slice: &Slice) -> InvokeSite {
 }
 
 /// Builds the ordered profile one entry at a time.
-#[derive(Default)]
-struct ProfileBuilder {
+struct ProfileBuilder<'a> {
     /// in-order params
     params: Vec<ProfileParam>,
+    /// The original function body, to name the opcode at each capture site.
+    body: &'a [Operator<'a>],
 }
-impl ProfileBuilder {
+impl<'a> ProfileBuilder<'a> {
+    fn new(body: &'a [Operator<'a>]) -> Self {
+        Self {
+            params: Vec::new(),
+            body,
+        }
+    }
     fn push(&mut self, instr_idx: usize, ty: DataType, capture: Capture) {
         let slot = self.params.len() as u32;
+        let opcode = op_spec_name(&self.body[instr_idx]).to_string();
         self.params.push(ProfileParam {
             slot,
             ty,
             instr_idx,
+            opcode,
             capture,
         });
     }
