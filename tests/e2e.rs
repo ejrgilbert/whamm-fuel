@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
@@ -20,7 +21,7 @@ use whamm_fuel::run::do_analysis;
 use whamm::api::instrument::{instrument_with_rewriting, UserLibs};
 use whamm::api::WHAMM_CORE_LIB_BYTES;
 
-const BASE_IN: &str = "tests/programs/";
+const BASE_IN: &str = "tests/programs";
 const BASE_OUT: &str = "output/tests/";
 const FUEL_TARGET_DIR: &str = "target/e2e-fuel";
 const FUEL_BUDGET: i64 = 1_000_000;
@@ -39,85 +40,69 @@ impl Variant {
     }
 }
 
-// ---------------------------------------------------------------------------
-// one #[test] per program; each attempts both the min and max variants.
-// ---------------------------------------------------------------------------
+#[test]
+fn handwritten() {
+    let programs = list_files(Path::new(&format!("{BASE_IN}/handwritten")), "wasm");
+    assert!(programs.len() > 0);
+    run_all(&programs);
+}
 
-#[test]
-fn e2e_add() {
-    run_program("add");
+fn list_files(dir: &Path, ext: &str) -> Vec<PathBuf> {
+    fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().map_or(false, |e| e == ext))
+        .collect()
 }
-#[test]
-fn e2e_calls() {
-    run_program("calls");
+
+fn file_stem(path: &Path) -> String {
+    path.file_stem().unwrap().to_str().unwrap().to_owned()
 }
-#[test]
-fn e2e_globals() {
-    run_program("globals");
-}
-#[test]
-fn e2e_loads() {
-    run_program("loads");
-}
-#[test]
-fn e2e_mem_ops() {
-    run_program("mem-ops");
-}
-#[test]
-fn e2e_mem_ops2() {
-    run_program("mem-ops2");
-}
-#[test]
-fn e2e_mem_ops3() {
-    run_program("mem-ops3");
-}
-#[test]
-fn e2e_params() {
-    run_program("params");
-}
-#[test]
-fn e2e_params_edge1() {
-    run_program("params-edge1");
-}
-#[test]
-fn e2e_mem_bulk() {
-    run_program("mem-bulk");
+
+fn run_all(programs: &[PathBuf]) {
+    let fuel_wasm = ensure_fuel_built().expect("failed to build fuel-lib wasm");
+    for program in programs.iter() {
+        run_program(program, fuel_wasm.clone());
+    }
 }
 
 /// Drive the whole pipeline for one program over both slice variants.
-fn run_program(name: &str) {
-    let fuel_wasm = ensure_fuel_built().expect("failed to build fuel-lib wasm");
-    let program = fs::read(format!("{BASE_IN}{name}.wasm"))
-        .unwrap_or_else(|e| panic!("could not read program `{name}`: {e}"));
+fn run_program(program_path: &PathBuf, fuel_wasm: Vec<u8>) {
+    let program = fs::read(program_path)
+        .unwrap_or_else(|e| panic!("could not read program `{}`: {e}", program_path.display()));
 
     // Ground truth: wasmtime's own fuel metering on the uninstrumented program.
     let native = wasmtime_native_fuel(&program)
-        .unwrap_or_else(|e| panic!("wasmtime native fuel run failed for `{name}`: {e:?}"));
-    println!("[e2e] {name}: wasmtime native fuel = {native}");
+        .unwrap_or_else(|e| panic!("wasmtime native fuel run failed for `{}`: {e:?}", program_path.display()));
+    println!("[e2e] {}: wasmtime native fuel = {native}", program_path.display());
 
     // (Re)generate the slices + scripts for this program.
-    generate_slices(name).unwrap_or_else(|e| panic!("analysis failed for `{name}`: {e:?}"));
+    generate_slices(program_path).unwrap_or_else(|e| panic!("analysis failed for `{}`: {e:?}", program_path.display()));
 
     // Every variant must instrument, run, AND agree with wasmtime's own fuel metering.
     let native = native as i64;
     let mut failures = Vec::new();
     for variant in [Variant::Min, Variant::Max] {
         let v = variant.as_str();
-        match run_variant(name, variant, &program, &fuel_wasm) {
+        let name = file_stem(program_path);
+        match run_variant(&name, variant, &program, &fuel_wasm) {
             Ok(computed) => {
                 let verdict = if computed == native { "OK" } else { "MISMATCH" };
                 println!(
-                    "[e2e] {name}/{v}: whamm-fuel = {computed}, wasmtime = {native} [{verdict}]"
+                    "[e2e] {}/{v}: whamm-fuel = {computed}, wasmtime = {native} [{verdict}]",
+                    program_path.display()
                 );
                 if computed != native {
                     failures.push(format!(
-                        "{name}/{v}: whamm-fuel={computed} != wasmtime={native}"
+                        "{}/{v}: whamm-fuel={computed} != wasmtime={native}",
+                        program_path.display()
                     ));
                 }
             }
             Err(e) => {
-                println!("[e2e] {name}/{v}: SKIPPED (could not instrument/run): {e}");
-                failures.push(format!("{name}/{v}: could not instrument/run: {e}"));
+                println!("[e2e] {}/{v}: SKIPPED (could not instrument/run): {e}", program_path.display());
+                failures.push(format!("{}/{v}: could not instrument/run: {e}", program_path.display()));
             }
         }
     }
@@ -166,16 +151,16 @@ fn ensure_fuel_built() -> Result<Vec<u8>> {
     Ok(bytes.clone())
 }
 
-fn generate_slices(name: &str) -> Result<()> {
+fn generate_slices(program_path: &PathBuf) -> Result<()> {
+    let name = file_stem(program_path);
     fs::create_dir_all(BASE_OUT)?;
-    let in_path = format!("{BASE_IN}{name}.wasm");
-    let bytes = fs::read(&in_path)?;
+    let bytes = fs::read(program_path)?;
     let mut sink = NullSink;
     do_analysis(
         &mut sink,
         &bytes,
         &FuelConfig {
-            app: in_path.parse()?,
+            app: program_path.clone(),
             fuel: FUEL_BUDGET,
             out_path: BASE_OUT.parse()?,
             max: format!("{name}-max"),
