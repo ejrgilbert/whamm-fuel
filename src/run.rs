@@ -5,9 +5,7 @@ use crate::config::FuelConfig;
 use crate::reduce::reduce_slice;
 use crate::slice::{save_structure, slice_program, SliceResult};
 use std::collections::{BTreeSet, HashMap};
-use std::io::Write;
 use std::iter::zip;
-use std::path::PathBuf;
 use std::{fs, io};
 use termcolor::{Color, ColorSpec, WriteColor};
 use wirm::ir::id::FunctionID;
@@ -62,28 +60,13 @@ pub fn do_analysis<W: WriteColor>(
         &mut gen_wasm_min,
     );
 
-    // Flush state
-    // cost maps are the same between max/min
-    flush_slices(
-        &mut out,
-        wasm.globals.len(),
-        &slices,
-        &func_taints,
-        &cost_maps,
-        &wasm,
-    )?;
-
-    flush_fid_mapping(&mut out, "max", &func_map_max)?;
-    writeln!(out)?;
-    flush_fid_mapping(&mut out, "min", &func_map_min)?;
-
-    // Write the generated wasm to the output file
+    // Write the generated wasm modules.
     let mut max_wasm_path = cfg.out_path.clone();
     max_wasm_path.push(format!("{}.wasm", cfg.max));
-    write_bytes(&mut out, &gen_wasm_max.encode()?, &max_wasm_path)?;
+    fs::write(&max_wasm_path, gen_wasm_max.encode()?)?;
     let mut min_wasm_path = cfg.out_path.clone();
     min_wasm_path.push(format!("{}.wasm", cfg.min));
-    write_bytes(&mut out, &gen_wasm_min.encode()?, &min_wasm_path)?;
+    fs::write(&min_wasm_path, gen_wasm_min.encode()?)?;
 
     // If we have an active data segment, charge the flat memory cost.
     let has_active_data = wasm
@@ -106,22 +89,21 @@ pub fn do_analysis<W: WriteColor>(
     min_whamm_path.push(format!("{}.mm", cfg.min));
     let min_whamm = crate::codegen::whamm::codegen(cfg.fuel, instantiation_cost, &func_map_min);
     fs::write(min_whamm_path, min_whamm)?;
-    Ok(())
-}
 
-fn write_bytes<W: Write>(mut out: W, bytes: &[u8], out_path: &PathBuf) -> anyhow::Result<()> {
-    writeln!(out, "\n====================")?;
-    writeln!(out, "==== FLUSH WASM ====")?;
-    writeln!(out, "====================")?;
-
-    if let Err(e) = std::fs::write(out_path, bytes) {
-        unreachable!(
-            "Failed to dump instrumented wasm to {} from error: {}",
-            out_path.display(),
-            e
-        )
-    } else {
-        writeln!(out, "Wrote generated Wasm to {}", out_path.display())?;
+    // Opt-in debug dump
+    if let Some(fid_filter) = cfg.debug {
+        flush_slices(
+            &mut out,
+            wasm.globals.len(),
+            &slices,
+            &func_taints,
+            &cost_maps,
+            &wasm,
+            fid_filter,
+        )?;
+        flush_fid_mapping(&mut out, "max", &func_map_max, fid_filter)?;
+        writeln!(out)?;
+        flush_fid_mapping(&mut out, "min", &func_map_min, fid_filter)?;
     }
     Ok(())
 }
@@ -134,6 +116,7 @@ fn flush_fid_mapping<W: WriteColor>(
     mut out: W,
     sty: &str,
     fid_map: &HashMap<u32, Vec<GeneratedFunc>>,
+    fid_filter: Option<u32>,
 ) -> io::Result<()> {
     writeln!(out, "===========================")?;
     writeln!(out, "==== FID MAPPING ({sty}) ====")?;
@@ -141,6 +124,9 @@ fn flush_fid_mapping<W: WriteColor>(
     let mut sorted: Vec<&u32> = fid_map.keys().collect();
     sorted.sort();
     for fid in sorted.iter() {
+        if fid_filter.is_some_and(|f| f != **fid) {
+            continue;
+        }
         for GeneratedFunc {
             gen_fid,
             fname,
@@ -198,11 +184,15 @@ fn flush_slices<W: WriteColor>(
     funcs: &Vec<FuncState>,
     cost_maps: &Vec<HashMap<usize, i64>>,
     wasm: &Module,
+    fid_filter: Option<u32>,
 ) -> io::Result<()> {
     writeln!(out, "\n================")?;
     writeln!(out, "==== SLICES ====")?;
     writeln!(out, "================")?;
     for (result, (func, cost_map)) in zip(slices, zip(funcs, cost_maps)) {
+        if fid_filter.is_some_and(|f| f != result.fid) {
+            continue;
+        }
         let mut sorted: Vec<&usize> = result.slices.keys().collect();
         sorted.sort();
         for instr_index in sorted.iter() {

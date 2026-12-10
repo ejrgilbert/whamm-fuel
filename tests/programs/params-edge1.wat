@@ -17,6 +17,9 @@
       )
   )
   (func $main
+    ;; exercise both arms of func1's br_if: flip(1)=0 (not taken, runs nops)
+    ;; and flip(0)=1 (taken, skips them)
     (call 1 (i32.const 1))
+    (call 1 (i32.const 0))
   )
 )
