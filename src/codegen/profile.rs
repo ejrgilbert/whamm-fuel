@@ -1,7 +1,7 @@
 //! The requested-state model for what a program slice needs to capture to run.
 
 use crate::cost::VarCost;
-use crate::slice::Slice;
+use crate::slice::{BackEdge, Slice};
 use crate::utils::op_spec_name;
 use std::collections::HashMap;
 use std::fmt::{Display, Formatter};
@@ -79,6 +79,7 @@ pub enum InvokeSite {
     FuncExit,
     Loop {
         header: usize,
+        back_edges: Vec<BackEdge>,
         exits: Vec<usize>,
     },
 }
@@ -213,6 +214,7 @@ fn invoke_for(slice: &Slice) -> InvokeSite {
         None => InvokeSite::FuncExit,
         Some(li) => InvokeSite::Loop {
             header: li.header,
+            back_edges: li.back_edges.clone(),
             exits: li.exits.clone(),
         },
     }

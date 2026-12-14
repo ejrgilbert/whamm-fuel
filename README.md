@@ -1,7 +1,8 @@
 # `whamm-fuel` # 
 
 This is a repository containing currently in-flux code as we work toward building efficient fuel monitoring using the
-[`whamm`](https://github.com/ejrgilbert/whamm) instrumentation framework for WebAssembly.
+[`whamm`](https://github.com/ejrgilbert/whamm) instrumentation framework for WebAssembly. The program-slice approach can be seen as a code motion
+transformation on where to optimally place fuel consumption computation.
 
 # TODO List #
 
@@ -13,6 +14,10 @@ This is a repository containing currently in-flux code as we work toward buildin
       - Should it return the fuel cost? Decrement handled in `whamm` (gets reported automatically)
       - Create a test framework that actually performs this and tests that it works
 - [ ] Get this working for APPROXIMATE fuel calculations
+      - this should be configurable based on the `fuel` amount
+        AND the allowed `error`. It should use this to generate the slice functions and their required params.
+      - should this be part of the `fuel` library? so it handles what to do when we reach fuel MAX? and when the
+        tier-up behavior activates?
 - [ ] `async` analysis (how to buffer events? likely similar to buffering of state in `whamm` invocation above)
 - [ ] offline analysis (after finishes executing)
 - [ ] Extend to support ALL Wasm opcodes (right now it just supports Wasm CORE opcodes)
@@ -21,7 +26,7 @@ This is a repository containing currently in-flux code as we work toward buildin
 
 Design for the script that will stitch the calls together. I need to:
 1. Bundle state as I follow a function's execution
-   - For base function cost slice invocaton
+   - For base function cost slice invocation
    - For inner loop cost slice invocation
      - Inject call to this loop with its bundled state for all backedges!
 2. Invoke the appropriate slice with the bundled state

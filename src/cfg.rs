@@ -20,6 +20,10 @@ pub struct Cfg {
     pub matching_end: Vec<Option<usize>>,
     /// For each `If` instruction that has an `Else`, the index of that `Else`.
     pub matching_else: Vec<Option<usize>>,
+    /// For each `br_table` instruction, the resolved successor node per whamm
+    /// `target` index: the explicit targets `0..num_targets` in order, followed by
+    /// the default target at index `num_targets`. `None` for every other instruction.
+    pub br_table_targets: Vec<Option<Vec<NodeId>>>,
     /// Every `loop` in the body, in instruction order.
     pub loops: Vec<LoopRegion>,
 }
@@ -60,6 +64,7 @@ impl Cfg {
         let (matching_end, matching_else) = match_brackets(body);
 
         let mut succs: Vec<Vec<NodeId>> = vec![Vec::new(); n + 1];
+        let mut br_table_targets: Vec<Option<Vec<NodeId>>> = vec![None; n];
         let mut loops: Vec<LoopRegion> = Vec::new();
         // Stack of branch targets
         let mut frames: Vec<NodeId> = Vec::new();
@@ -120,10 +125,13 @@ impl Cfg {
                     succs[i].push(fallthrough); // not taken
                 }
                 Operator::BrTable { targets } => {
+                    let mut resolved = Vec::new();
                     for t in targets.targets() {
-                        succs[i].push(resolve(&frames, t.expect("valid br_table target")));
+                        resolved.push(resolve(&frames, t.expect("valid br_table target")));
                     }
-                    succs[i].push(resolve(&frames, targets.default()));
+                    resolved.push(resolve(&frames, targets.default()));
+                    succs[i].extend(resolved.iter().copied());
+                    br_table_targets[i] = Some(resolved);
                 }
                 Operator::Return => succs[i].push(exit),
                 // Traps / never-returns: keep the graph connected to `exit`.
@@ -150,6 +158,7 @@ impl Cfg {
             exit,
             matching_end,
             matching_else,
+            br_table_targets,
             loops,
         }
     }

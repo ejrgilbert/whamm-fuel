@@ -4,6 +4,7 @@ thread_local! {
     static FUEL: RefCell<i64> = const { RefCell::new(0) };
 }
 
+// TODO: check for overflow
 #[no_mangle]
 pub fn fill(amt: i64) {
     FUEL.with(|fuel| *fuel.borrow_mut() += amt);

@@ -1,7 +1,7 @@
 use crate::analyze::{FuncState, InstrInfo, OpKind, Origin};
 use crate::cfg::{region_owns, Cfg, LoopRegion};
 use crate::cost::{variable_surcharge, OperatorCost, VarCost};
-use crate::utils::is_branching_op;
+use crate::utils::{is_branching_op, op_spec_name};
 use std::collections::{HashMap, HashSet, VecDeque};
 use wirm::ir::id::{FunctionID, GlobalID, TypeID};
 use wirm::ir::module::module_globals::{GlobalKind, ImportedGlobal, LocalGlobal};
@@ -83,6 +83,19 @@ pub struct LoopInfo {
     pub header: usize,
     /// Where to charge the loop when it could exit
     pub exits: Vec<usize>,
+    /// The branches that re-enter this loop (its back-edges)
+    pub back_edges: Vec<BackEdge>,
+}
+
+/// A branch whose control flow re-enters a loop header (a loop back-edge).
+#[derive(Debug, Clone)]
+pub struct BackEdge {
+    /// The branching instruction index.
+    pub instr: usize,
+    /// The opcode spec name: `"br"`, `"br_if"`, or `"br_table"`.
+    pub op: String,
+    /// For `br_table`, the whamm `target` indices that jump to the loop header.
+    pub targets: Vec<u32>,
 }
 
 pub fn slice_program(
@@ -132,7 +145,7 @@ pub fn slice_program(
                 loops,
                 op_cost,
                 wasm,
-                Some(loop_info(&cfg, l)),
+                Some(loop_info(&cfg, l, body)),
             );
         }
         results.push(result);
@@ -140,17 +153,40 @@ pub fn slice_program(
     results
 }
 
-fn loop_info(cfg: &Cfg, l: &LoopRegion) -> LoopInfo {
+fn loop_info(cfg: &Cfg, l: &LoopRegion, body: &[Operator]) -> LoopInfo {
+    let back_target = l.header + 1;
     let mut exits = Vec::new();
+    let mut back_edges = Vec::new();
+    // Indexes several parallel per-instruction arrays, so a range loop is clearest.
+    #[allow(clippy::needless_range_loop)]
     for i in (l.header + 1)..=l.end {
         // find the exit points of a loop body
         if cfg.succs[i].iter().any(|&s| s > l.end) {
             exits.push(i);
         }
+        // find the branches that re-enter the loop header
+        if is_branching_op(&body[i]) && cfg.succs[i].contains(&back_target) {
+            let targets = match &cfg.br_table_targets[i] {
+                // For a `br_table`, pin down which target slots re-enter the loop.
+                Some(resolved) => resolved
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, &node)| node == back_target)
+                    .map(|(idx, _)| idx as u32)
+                    .collect(),
+                None => Vec::new(),
+            };
+            back_edges.push(BackEdge {
+                instr: i,
+                op: op_spec_name(&body[i]).to_string(),
+                targets,
+            });
+        }
     }
     LoopInfo {
         header: l.header,
         exits,
+        back_edges,
     }
 }
 

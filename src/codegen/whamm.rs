@@ -166,15 +166,46 @@ fn invoke_probes(gf: &GeneratedFunc) -> Vec<Probe> {
             preds: vec![format!("fid == {}", gf.fid)],
             body: charge(false),
         }],
-        InvokeSite::Loop { header, exits } => {
-            // A loop slice models one iteration: the back-edge event charges each
-            // iteration that loops; the exiting iteration is flushed at its exit(s).
-            let mut probes = vec![Probe {
-                comments: vec![format!("per-iteration fuel for the loop at instr {header}")],
-                spec: "wasm:opcode:loop:back_edge".to_string(),
-                preds: vec![format!("fid == {}", gf.fid), format!("opidx == {header}")],
-                body: charge(true),
-            }];
+        InvokeSite::Loop {
+            header,
+            back_edges,
+            exits,
+        } => {
+            // A loop slice models one iteration: each back-edge branch charges the
+            // iteration it loops back on; the exiting iteration is flushed at its
+            // exit(s).
+            let mut probes = Vec::new();
+            for be in back_edges {
+                let comment =
+                    format!("per-iteration fuel for the loop at instr {header} (back-edge at instr {})", be.instr);
+                if be.targets.is_empty() {
+                    // `br`/`br_if`: the `:taken` mode fires exactly on the back-edge.
+                    probes.push(Probe {
+                        comments: vec![comment],
+                        spec: format!("wasm:opcode:{}:taken", be.op),
+                        preds: vec![
+                            format!("fid == {}", gf.fid),
+                            format!("opidx == {}", be.instr),
+                        ],
+                        body: charge(true),
+                    });
+                } else {
+                    // `br_table` always branches, so pin down the target slot(s) that
+                    // re-enter the loop via the `target` predicate.
+                    for target in &be.targets {
+                        probes.push(Probe {
+                            comments: vec![comment.clone()],
+                            spec: "wasm:opcode:br_table:before".to_string(),
+                            preds: vec![
+                                format!("fid == {}", gf.fid),
+                                format!("opidx == {}", be.instr),
+                                format!("target == {target}"),
+                            ],
+                            body: charge(true),
+                        });
+                    }
+                }
+            }
             for exit in exits {
                 probes.push(Probe {
                     comments: vec!["final (exiting) iteration flush".to_string()],

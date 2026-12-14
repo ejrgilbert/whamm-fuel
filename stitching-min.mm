@@ -1,5 +1,3 @@
-// TODO -- check if Ben agrees with this idea and actually get this working in Whamm.
-
 // TODO new events:
 // - wasm:loop:back_edge
 // TODO new bound func/var:
@@ -27,6 +25,7 @@ var gen_fuel_path: string = whamm_fuel.gen_slice_min_path();
 // Here’s an idea I have after our convo for how to write the whamm script. It’d include a new bound variable frame_vars that allows you to bundle state at different function locations.
 // Then there’s a new bound function call that compiles to a Wasm call targeting the specified function and passing the specified vars (popped from the frame_vars stack):
 
+// TODO: what about the GC branching opcodes?
 wasm:opcode:*if* | br_table:before / whamm_fuel.instrument_here(fid, opidx) / {
     // `frame_vars`: a bound variable that is a stack that can be pushed/popped
     // one per function.
